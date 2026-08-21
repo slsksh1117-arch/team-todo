@@ -1,0 +1,2945 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>부서 업무보드</title>
+
+<!--
+  부서 업무보드 — 1단계 (F-01 ~ F-04)
+  기준 문서: docs/PRD-v3.md
+  검수 기준: 15.1 ~ 15.4
+
+  이 파일 하나가 앱 전부다. CSS·JS를 분리하지 않는다 (PRD 17.1, ADR-01).
+  아래 CONFIG 를 비워 두면 데모 저장소로 뜬다. 키 없이 전 기능을 시연할 수 있다.
+-->
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ibm/plex@6.4.0/css/ibm-plex.min.css">
+
+<style>
+/* ==========================================================================
+   5.2 색상 토큰 / 5.5 형태 · 공간
+   색은 신호다. --signal-late 는 보드 표면에서 지연 전용 (5.1)
+   ========================================================================== */
+:root{
+  --surface-base:#EEF1F5;
+  --surface-raised:#FFFFFF;
+  --surface-sunken:#E3E8EF;
+  --ink-primary:#16202E;
+  --ink-secondary:#5A6A7D;
+  --ink-tertiary:#93A1B2;
+  --line:#D3DAE4;
+  --signal-late:#D5391F;
+  --signal-soon:#B26A00;
+  --accent-active:#1F6F6B;
+
+  --radius-card:6px;
+  --radius-chip:3px;
+  --radius-modal:10px;
+  --shadow-card:0 1px 2px rgba(22,32,46,.06);
+  --shadow-lift:0 8px 20px rgba(22,32,46,.14);
+  --shadow-panel:0 16px 48px rgba(22,32,46,.18);
+
+  --font-ui:"Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo",
+            "Malgun Gothic","맑은 고딕",system-ui,sans-serif;
+  --font-data:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+
+  --ease-out:cubic-bezier(.2,.8,.2,1);
+}
+
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+/* 8장 확대 200% — 어떤 그리드 칸도 내용 최소폭 때문에 넘치지 않게 한다.
+   가로 스크롤은 레일처럼 스스로 스크롤하는 컨테이너에만 허용한다. */
+#board,.col,.dropzone,.card,.card-body,.rail-day,.filter-row,.header-inner{min-width:0}
+body{
+  background:var(--surface-base);
+  color:var(--ink-primary);
+  font-family:var(--font-ui);
+  font-size:14px;line-height:22px;
+  -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font:inherit;color:inherit}
+
+/* 포커스 링 — outline:none 단독 사용 금지 (8장) */
+:focus-visible{outline:2px solid var(--accent-active);outline-offset:2px;border-radius:3px}
+
+.mono{font-family:var(--font-data);font-size:12px;line-height:16px;letter-spacing:.04em;font-weight:500}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+  clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ---------- 연결 배너 (7.4) ---------- */
+#banner{
+  display:none;position:sticky;top:0;z-index:40;
+  padding:8px 24px;background:var(--signal-late);color:#fff;
+  font-size:12px;line-height:18px;letter-spacing:.01em;font-weight:500;
+}
+body.is-offline #banner{display:block}
+#banner button{
+  margin-left:8px;background:transparent;border:1px solid rgba(255,255,255,.6);
+  color:#fff;border-radius:var(--radius-chip);padding:0 8px;height:24px;cursor:pointer;
+}
+
+/* ---------- 헤더 ---------- */
+header{
+  position:sticky;top:0;z-index:30;background:var(--surface-base);
+  border-bottom:1px solid var(--line);
+}
+body.is-offline header{top:34px}
+.header-inner{
+  max-width:1280px;margin:0 auto;padding:16px 24px;
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+}
+h1{margin:0;font-size:22px;line-height:30px;letter-spacing:-.02em;font-weight:700}
+.header-tools{margin-left:auto;display:flex;align-items:center;gap:8px}
+
+.btn{
+  height:36px;padding:0 16px;border-radius:var(--radius-card);
+  border:1px solid transparent;cursor:pointer;font-weight:600;font-size:14px;
+  display:inline-flex;align-items:center;gap:4px;
+}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--ink-primary);color:#fff}
+.btn-secondary{background:var(--surface-raised);border-color:var(--line);color:var(--ink-primary)}
+.btn-ghost{background:transparent;color:var(--ink-secondary);padding:0 8px}
+/* Danger 는 크롬 영역에만 — 5.1 범위 내 */
+.btn-danger{background:var(--surface-raised);border-color:var(--signal-late);color:var(--signal-late)}
+
+#whoami{
+  background:transparent;border:1px dashed var(--line);color:var(--ink-secondary);
+  height:36px;padding:0 12px;border-radius:var(--radius-card);cursor:pointer;font-size:12px;
+}
+#whoami.named{border-style:solid;color:var(--ink-primary)}
+
+/* ---------- 보드 ---------- */
+main{max-width:1280px;margin:0 auto;padding:24px}
+#tabs{display:none;gap:4px;margin-bottom:16px}
+#tabs button{
+  flex:1;height:44px;border:1px solid var(--line);background:var(--surface-raised);
+  border-radius:var(--radius-card);cursor:pointer;color:var(--ink-secondary);font-weight:600;
+}
+#tabs button[aria-selected="true"]{background:var(--ink-primary);color:#fff;border-color:var(--ink-primary)}
+
+#board{display:grid;grid-template-columns:repeat(3,minmax(300px,400px));gap:16px;justify-content:center}
+
+.col{display:flex;flex-direction:column;min-width:0}
+.col-head{
+  display:flex;align-items:center;gap:8px;
+  padding:0 4px 8px;border-bottom:1px solid var(--line);margin-bottom:12px;
+}
+.col-head h2{margin:0;font-size:16px;line-height:24px;letter-spacing:-.01em;font-weight:600}
+.col-head .dot{width:4px;height:4px;border-radius:50%;background:var(--accent-active);flex:0 0 auto}
+.col-head .count{margin-left:auto;color:var(--ink-secondary)}
+
+.dropzone{flex:1;display:flex;flex-direction:column;gap:8px;min-height:120px;padding:4px;
+  border-radius:var(--radius-card);transition:background 120ms ease-out}
+.dropzone.over{background:var(--surface-sunken)}
+
+.empty{
+  border:1px dashed var(--line);border-radius:var(--radius-card);
+  padding:24px 16px;text-align:center;color:var(--ink-tertiary);font-size:12px;line-height:18px;
+}
+
+.more-done{
+  margin-top:8px;background:none;border:none;color:var(--ink-secondary);
+  font-size:12px;cursor:pointer;text-align:left;padding:4px;text-decoration:underline;
+}
+
+/* ---------- 필터 바 (F-07) ---------- */
+.filter-row{
+  max-width:1280px;margin:0 auto;padding:0 24px 12px;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.filter-row input[type="search"]{
+  height:36px;padding:0 12px;min-width:180px;flex:1;max-width:280px;
+  background:var(--surface-sunken);border:1px solid transparent;border-radius:var(--radius-card);
+}
+.filter-row input[type="search"]:focus{background:var(--surface-raised);border-color:var(--line)}
+
+.dropdown{position:relative}
+.dropdown-btn{
+  height:36px;padding:0 12px;background:var(--surface-raised);
+  border:1px solid var(--line);border-radius:var(--radius-card);cursor:pointer;
+  display:inline-flex;align-items:center;gap:4px;
+}
+.dropdown-btn[aria-expanded="true"]{border-color:var(--accent-active)}
+.dropdown-menu{
+  display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:25;
+  min-width:200px;max-height:320px;overflow-y:auto;
+  background:var(--surface-raised);border:1px solid var(--line);
+  border-radius:var(--radius-card);box-shadow:var(--shadow-panel);padding:4px;
+}
+.dropdown-menu.open{display:block}
+.dropdown-menu label{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border-radius:var(--radius-chip);cursor:pointer;
+}
+.dropdown-menu label:hover{background:var(--surface-sunken)}
+
+.toggle{
+  height:36px;padding:0 12px;background:var(--surface-raised);
+  border:1px solid var(--line);border-radius:var(--radius-card);cursor:pointer;
+}
+.toggle[aria-pressed="true"]{background:var(--ink-primary);color:#fff;border-color:var(--ink-primary)}
+
+/* 모바일 지연 칩 — 레일을 숨기는 대신 (F-05) */
+#late-chip{display:none;height:36px;padding:0 12px;border-radius:var(--radius-card);
+  border:1px solid var(--signal-late);background:var(--surface-raised);
+  color:var(--signal-late);cursor:pointer;font-weight:600}
+
+.active-filters{
+  max-width:1280px;margin:0 auto;padding:0 24px 12px;
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+}
+.fchip{
+  display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;
+  background:var(--surface-sunken);border-radius:var(--radius-chip);
+  font-size:12px;color:var(--ink-secondary);
+}
+.fchip button{background:none;border:none;cursor:pointer;color:var(--ink-secondary);
+  padding:0;font-size:12px;line-height:1}
+
+/* ---------- 마감 레일 (F-05) ---------- */
+#rail{
+  max-width:1280px;margin:0 auto;padding:0 24px 12px;
+  display:flex;align-items:stretch;gap:8px;
+}
+.rail-late-zone{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;align-items:center;width:64px}
+.rail-late{
+  width:100%;display:flex;align-items:center;justify-content:center;gap:4px;
+  padding:4px 8px;cursor:pointer;
+  background:var(--surface-raised);border:1px solid var(--line);
+  border-radius:var(--radius-card);color:var(--signal-late);font-size:12px;font-weight:600;
+}
+.rail-late-ticks{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
+.rail-late-ticks .rail-tick{background:var(--signal-late)}
+.rail-late[aria-pressed="true"]{background:var(--signal-late);color:#fff;border-color:var(--signal-late)}
+.rail-late.zero{color:var(--ink-tertiary);font-weight:500}
+.rail-track{
+  flex:1;display:grid;grid-template-columns:repeat(14,minmax(16px,1fr));
+  overflow-x:auto;   /* 확대 시 레일만 스스로 스크롤한다. 페이지는 넘치지 않는다 */
+  background:var(--surface-raised);border:1px solid var(--line);
+  border-radius:var(--radius-card);padding:4px 0 0;position:relative;min-height:72px;
+}
+.rail-day{display:flex;flex-direction:column-reverse;align-items:center;gap:4px;
+  padding-bottom:16px;position:relative}
+.rail-day.today{background:rgba(31,111,107,.06)}
+.rail-day .day-label{
+  position:absolute;bottom:0;left:0;right:0;text-align:center;
+  font-family:var(--font-data);font-size:12px;letter-spacing:.04em;color:var(--ink-tertiary);
+}
+.rail-day.today .day-label{color:var(--accent-active);font-weight:600}
+.rail-tick{
+  width:12px;height:6px;border-radius:2px;border:none;padding:0;cursor:pointer;
+  background:var(--ink-tertiary);
+}
+.rail-tick.soon{background:var(--signal-soon)}
+.rail-more{background:none;border:none;cursor:pointer;color:var(--ink-secondary);
+  font-family:var(--font-data);font-size:12px;padding:0}
+
+@media (max-width:1023px){
+  .rail-track{min-height:48px}
+  #rail,.filter-row,.active-filters{padding-left:16px;padding-right:16px}
+}
+@media (max-width:767px){
+  #rail{display:none}
+  #late-chip{display:inline-flex;align-items:center}
+}
+
+/* ---------- 카드 (6.1) ---------- */
+.card{
+  position:relative;display:flex;gap:0;
+  background:var(--surface-raised);border:1px solid var(--line);
+  border-radius:var(--radius-card);box-shadow:var(--shadow-card);
+  cursor:pointer;overflow:hidden;transition:border-color 120ms ease-out;
+}
+.card:hover{border-color:var(--ink-tertiary)}
+.card.dragging{box-shadow:var(--shadow-lift);transform:rotate(2deg);opacity:.9}
+.card.lifted{box-shadow:var(--shadow-lift);border-color:var(--accent-active)}
+.card.placeholder{border-style:dashed;background:transparent;box-shadow:none;min-height:48px}
+.card.done{background:var(--surface-sunken)}
+.card.done .card-title{color:var(--ink-secondary)}
+
+/* 5.4 우선순위 — 색이 아니라 패턴 */
+.edge{width:4px;flex:0 0 4px}
+.edge.high{background:var(--ink-primary)}
+.edge.medium{background:repeating-linear-gradient(to bottom,
+  var(--ink-secondary) 0 6px,transparent 6px 12px)}
+.edge.low{background:repeating-linear-gradient(to bottom,
+  var(--ink-tertiary) 0 2px,transparent 2px 6px)}
+.card.done .edge{background:transparent}
+
+.card-body{flex:1;min-width:0;padding:12px}
+.card-title{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  word-break:break-word;
+}
+.card-meta{display:flex;align-items:center;gap:8px;margin-top:8px}
+.card-meta .chip{margin-left:auto}
+
+.badge{
+  width:24px;height:24px;border-radius:50%;flex:0 0 24px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:12px;font-weight:600;color:var(--ink-primary);
+}
+.badge.none{background:transparent;border:1px dashed var(--ink-tertiary)}
+.assignee{color:var(--ink-secondary);font-size:12px;line-height:18px;letter-spacing:.01em;
+  font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 6.2 마감 칩 */
+.chip{
+  height:20px;padding:0 6px;border-radius:var(--radius-chip);
+  display:inline-flex;align-items:center;flex:0 0 auto;
+  font-family:var(--font-data);font-size:12px;letter-spacing:.04em;font-weight:500;
+  color:var(--ink-secondary);
+}
+.chip.late{background:rgba(213,57,31,.08);color:var(--signal-late)}
+.chip.soon{background:rgba(178,106,0,.08);color:var(--signal-soon)}
+.chip.none{color:var(--ink-tertiary)}
+
+/* 지연 삼각 마커 — 색이 빠져도 형태로 남는다 (8장) */
+.late-marker{
+  position:absolute;top:0;left:4px;width:0;height:0;
+  border-top:10px solid var(--signal-late);border-right:10px solid transparent;
+}
+
+.next-step{
+  display:none;width:100%;margin-top:8px;height:44px;
+  border:1px solid var(--line);background:var(--surface-raised);
+  border-radius:var(--radius-card);color:var(--ink-primary);font-weight:600;cursor:pointer;
+}
+
+/* 7.3 변경 하이라이트 — 남의 변경에만 */
+@keyframes flash{from{background:rgba(31,111,107,.06)}to{background:transparent}}
+.card.flash{animation:flash 1200ms ease-out}
+
+/* 7.2 스켈레톤 */
+@keyframes pulse{0%,100%{opacity:.6}50%{opacity:.3}}
+.skeleton{height:72px;border-radius:var(--radius-card);background:var(--surface-sunken);
+  animation:pulse 1400ms ease-in-out infinite}
+
+/* ---------- 상세 패널 (6.5) ---------- */
+#panel{
+  position:fixed;top:0;right:0;height:100%;width:420px;max-width:100%;
+  background:var(--surface-raised);box-shadow:var(--shadow-panel);
+  transform:translateX(100%);transition:transform 200ms var(--ease-out);
+  z-index:50;display:flex;flex-direction:column;
+}
+#panel.open{transform:translateX(0)}
+
+/* F-11 활동 로그 패널 — 상세 패널과 같은 슬라이드 규칙 */
+#activity{
+  position:fixed;top:0;right:0;height:100%;width:360px;max-width:100%;
+  background:var(--surface-raised);box-shadow:var(--shadow-panel);
+  transform:translateX(100%);transition:transform 200ms var(--ease-out);
+  z-index:55;display:flex;flex-direction:column;
+}
+#activity.open{transform:translateX(0)}
+.act-list{flex:1;overflow-y:auto;padding:8px 16px}
+.act-row{
+  width:100%;text-align:left;background:none;border:none;cursor:pointer;
+  padding:8px 4px;border-bottom:1px solid var(--line);
+  display:flex;flex-direction:column;gap:4px;
+}
+.act-row:hover{background:var(--surface-sunken)}
+.act-row[disabled]{cursor:default;opacity:.5}
+.act-row[disabled]:hover{background:none}
+.act-main{color:var(--ink-primary)}
+.act-meta{font-size:12px;line-height:18px;color:var(--ink-secondary)}
+.act-foot{padding:16px;border-top:1px solid var(--line);
+  font-size:12px;line-height:18px;color:var(--ink-tertiary)}
+
+/* F-10 담당자 목록 */
+#members-list{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto}
+.member-row{display:flex;align-items:center;gap:8px}
+.member-row input{flex:1;min-width:0;padding:8px 12px;background:var(--surface-sunken);
+  border:1px solid transparent;border-radius:var(--radius-card)}
+.member-row .count{flex:0 0 auto;color:var(--ink-secondary)}
+.member-row button{background:none;border:none;cursor:pointer;color:var(--ink-secondary);
+  font-size:12px;text-decoration:underline;padding:0 4px}
+
+/* members 에 없는 담당자 표식 (6.4) */
+.badge{position:relative}
+.badge .off{
+  position:absolute;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;
+  background:var(--ink-tertiary);border:2px solid var(--surface-raised);
+}
+.panel-head{display:flex;align-items:flex-start;gap:8px;padding:16px;border-bottom:1px solid var(--line)}
+.panel-body{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:16px}
+.panel-foot{padding:16px;border-top:1px solid var(--line);display:flex}
+
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{font-size:12px;line-height:18px;letter-spacing:.01em;font-weight:500;color:var(--ink-secondary)}
+.field input,.field select,.field textarea{
+  width:100%;padding:8px 12px;background:var(--surface-sunken);
+  border:1px solid transparent;border-radius:var(--radius-card);
+}
+.field input:focus,.field select:focus,.field textarea:focus{background:var(--surface-raised);border-color:var(--line)}
+.field textarea{min-height:96px;resize:vertical;font-family:inherit}
+
+.inline-err{color:var(--signal-late);font-size:12px;line-height:18px}
+
+/* 편집 중 필드에 도착한 타인의 변경 (F-04) */
+.conflict{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  font-size:12px;line-height:18px;color:var(--signal-soon);
+}
+.conflict button{
+  background:none;border:none;padding:0;color:var(--accent-active);
+  text-decoration:underline;cursor:pointer;font-size:12px;font-weight:600;
+}
+
+.notes{display:flex;flex-direction:column;gap:8px}
+.note{border-top:1px solid var(--line);padding-top:8px}
+.note-head{display:flex;align-items:center;gap:8px;color:var(--ink-secondary);
+  font-size:12px;line-height:18px;letter-spacing:.01em;font-weight:500}
+.note-head button{margin-left:auto;background:none;border:none;color:var(--ink-tertiary);
+  cursor:pointer;font-size:12px;text-decoration:underline}
+.note-body{white-space:pre-wrap;word-break:break-word}
+.note-form{display:flex;gap:8px;flex-wrap:wrap}
+.note-form input{flex:1;min-width:0;padding:8px 12px;background:var(--surface-sunken);
+  border:1px solid transparent;border-radius:var(--radius-card)}
+.note-form input#note-author{flex:0 0 96px}
+.note-form .inline-err{flex:1 0 100%}
+
+/* ---------- 모달 · 토스트 ---------- */
+#scrim{position:fixed;inset:0;background:rgba(22,32,46,.32);z-index:60;display:none}
+#scrim.open{display:block}
+.modal{
+  position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(420px,calc(100% - 32px));background:var(--surface-raised);
+  border-radius:var(--radius-modal);box-shadow:var(--shadow-panel);
+  z-index:70;padding:24px;display:none;flex-direction:column;gap:16px;
+}
+.modal.open{display:flex}
+.modal h2{margin:0;font-size:16px;line-height:24px;letter-spacing:-.01em;font-weight:600}
+.modal-actions{display:flex;gap:8px;justify-content:flex-end}
+
+/* 10.6 외부 의존성 차단 안내 */
+#blocked{
+  position:fixed;inset:0;z-index:100;background:var(--surface-base);
+  display:flex;align-items:center;justify-content:center;padding:24px;
+}
+#blocked[hidden]{display:none}
+.blocked-card{
+  max-width:480px;background:var(--surface-raised);border:1px solid var(--line);
+  border-radius:var(--radius-modal);box-shadow:var(--shadow-panel);padding:32px;
+}
+.blocked-card h2{margin:0 0 12px;font-size:16px;line-height:24px;letter-spacing:-.01em;font-weight:600}
+.blocked-card p{margin:0 0 8px;color:var(--ink-secondary)}
+.blocked-card .blocked-sub{margin:16px 0 0;font-size:12px;line-height:18px;color:var(--ink-tertiary)}
+.blocked-card code{font-family:var(--font-data);font-size:12px;background:var(--surface-sunken);
+  padding:0 4px;border-radius:var(--radius-chip)}
+
+#toasts{position:fixed;left:24px;bottom:24px;z-index:80;display:flex;flex-direction:column;gap:8px}
+.toast{
+  display:flex;align-items:center;gap:16px;
+  background:var(--ink-primary);color:#fff;padding:12px 16px;
+  border-radius:var(--radius-card);box-shadow:var(--shadow-panel);
+  animation:toast-in 160ms ease-out;
+}
+@keyframes toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.toast button{background:none;border:none;color:#fff;font-weight:600;text-decoration:underline;cursor:pointer}
+
+/* ---------- 반응형 (5.6) ---------- */
+@media (max-width:1023px){
+  #board{grid-template-columns:repeat(3,minmax(0,1fr))}
+  main{padding:16px}
+}
+@media (max-width:767px){
+  #tabs{display:flex}
+  #board{grid-template-columns:1fr}
+  .col{display:none}
+  .col.active{display:flex}
+  .col-head{display:none}
+  .next-step{display:block}
+  #panel{width:100%}
+  .btn{height:44px}
+  #add-fab{position:fixed;left:16px;right:16px;bottom:16px;z-index:20;justify-content:center}
+}
+@media (min-width:768px){#add-fab{display:none}}
+
+/* 7.5 모션 축소 */
+@media (prefers-reduced-motion:reduce){
+  *{transition-duration:1ms !important}
+  .card.dragging{transform:none}
+  #panel{transition:opacity 1ms}
+  /* 변경 하이라이트는 정보 전달이므로 유지 (7.5) */
+  .card.flash{animation:flash 1200ms ease-out}
+}
+
+/* 5.7 인쇄 · 화면 공유 */
+@media print{
+  /* 도구는 종이에서 의미가 없다 */
+  #banner,.header-tools,.filter-row,.active-filters,#rail,
+  #tabs,#panel,#scrim,#toasts,.next-step,.more-done,#add-fab,#blocked{
+    display:none !important;
+  }
+  body{background:#fff;color:#000}
+  header{position:static;border:none;border-bottom:1px solid #000}
+  main{padding:0;max-width:none}
+  /* 모바일 폭에서 인쇄해도 3열을 유지한다 */
+  .col{display:flex !important}
+  .col-head{display:flex !important}
+  #board{grid-template-columns:repeat(3,1fr) !important;gap:8px}
+  .card{
+    border:1px solid #000;box-shadow:none;background:#fff;
+    break-inside:avoid;page-break-inside:avoid;
+  }
+  .card.done{background:#fff}
+  .dropzone{background:none}
+  /* 우선순위 패턴과 지연 마커는 흑백에서도 남아야 한다 (5.4, 8장).
+     이 지시가 없으면 브라우저가 배경 인쇄를 통째로 생략한다. */
+  .edge,.late-marker,.chip.late,.chip.soon{
+    -webkit-print-color-adjust:exact;print-color-adjust:exact;
+  }
+  .empty{display:none}
+}
+</style>
+</head>
+<body>
+
+<div id="banner" role="status">
+  <span id="banner-text">연결이 끊겼습니다. 지금 보이는 내용은 최신이 아닐 수 있습니다</span>
+  <button type="button" id="banner-action" hidden>새로고침</button>
+</div>
+
+<header>
+  <div class="header-inner">
+    <h1>부서 업무보드</h1>
+    <div class="header-tools">
+      <button type="button" id="whoami">이름 설정</button>
+      <button type="button" class="btn btn-ghost" id="members-btn">담당자</button>
+      <button type="button" class="btn btn-ghost" id="activity-btn">활동</button>
+      <button type="button" class="btn btn-secondary" id="csv-btn">CSV 내려받기</button>
+      <button type="button" class="btn btn-primary" id="add-btn">+ 업무 추가</button>
+    </div>
+  </div>
+
+  <div class="filter-row">
+    <div class="dropdown" id="dd-assignee">
+      <button type="button" class="dropdown-btn" aria-expanded="false" aria-haspopup="true">담당자 ▾</button>
+      <div class="dropdown-menu" role="group" aria-label="담당자 필터"></div>
+    </div>
+    <div class="dropdown" id="dd-priority">
+      <button type="button" class="dropdown-btn" aria-expanded="false" aria-haspopup="true">우선순위 ▾</button>
+      <div class="dropdown-menu" role="group" aria-label="우선순위 필터"></div>
+    </div>
+    <button type="button" class="toggle" id="t-mine" aria-pressed="false">내 업무만</button>
+    <button type="button" id="late-chip">지연 <span class="mono" id="late-chip-n">0</span></button>
+    <input type="search" id="q" placeholder="제목·설명 검색" aria-label="업무 검색">
+  </div>
+
+  <div class="active-filters" id="active-filters"></div>
+
+  <div id="rail" aria-label="마감 레일"></div>
+</header>
+
+<main>
+  <div id="tabs" role="tablist" aria-label="상태별 보기"></div>
+  <div id="board"></div>
+  <button type="button" class="btn btn-primary" id="add-fab">+ 업무 추가</button>
+</main>
+
+<!-- 상세 패널 — 모달이 아니다. 배경 보드를 덮지 않는다 (6.5) -->
+<aside id="panel" role="region" aria-label="업무 상세" aria-hidden="true"></aside>
+
+<!-- F-11 활동 로그 — 전역 최근 30건 -->
+<aside id="activity" role="region" aria-label="활동 로그" aria-hidden="true"></aside>
+
+<div id="scrim"></div>
+
+<!-- F-10 담당자 목록 관리 -->
+<div class="modal" id="members-modal" role="dialog" aria-modal="true" aria-labelledby="members-title">
+  <h2 id="members-title">담당자 목록</h2>
+  <p style="margin:0;font-size:12px;line-height:18px;color:var(--ink-tertiary)">
+    여기 등록된 이름만 담당자 선택지에 나옵니다. 이름 옆 숫자는 진행 중 업무 수입니다
+  </p>
+  <div id="members-list"></div>
+  <div class="field">
+    <label for="member-new">새 담당자</label>
+    <div style="display:flex;gap:8px">
+      <input id="member-new" maxlength="40" autocomplete="off" placeholder="이름">
+      <button type="button" class="btn btn-secondary" id="member-add">추가</button>
+    </div>
+    <p class="inline-err" id="member-err" hidden></p>
+  </div>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-primary" id="members-close">닫기</button>
+  </div>
+</div>
+
+<!-- 되돌릴 수 없거나 범위가 넓은 동작을 묻는 공용 확인창 -->
+<div class="modal" id="ask-modal" role="dialog" aria-modal="true" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <p style="margin:0;color:var(--ink-secondary)" id="ask-body"></p>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-secondary" id="ask-no">아니요</button>
+    <button type="button" class="btn btn-primary" id="ask-yes">예</button>
+  </div>
+</div>
+
+<div class="modal" id="add-modal" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+  <h2 id="add-modal-title">업무 추가</h2>
+  <div class="field">
+    <label for="add-title">제목</label>
+    <input id="add-title" maxlength="120" autocomplete="off">
+    <p class="inline-err" id="add-error" hidden></p>
+  </div>
+  <p style="margin:0;font-size:12px;line-height:18px;color:var(--ink-tertiary)">
+    개인정보와 대외비는 적지 않습니다
+  </p>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-secondary" data-close-add>취소</button>
+    <button type="button" class="btn btn-primary" id="add-submit">추가</button>
+  </div>
+</div>
+
+<div class="modal" id="del-modal" role="dialog" aria-modal="true" aria-labelledby="del-modal-title">
+  <h2 id="del-modal-title">이 업무를 삭제할까요</h2>
+  <p style="margin:0;color:var(--ink-secondary)" id="del-modal-body"></p>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-secondary" id="del-cancel">그대로 두기</button>
+    <button type="button" class="btn btn-danger" id="del-confirm">삭제</button>
+  </div>
+</div>
+
+<div class="modal" id="name-modal" role="dialog" aria-modal="true" aria-labelledby="name-modal-title">
+  <h2 id="name-modal-title">내 이름</h2>
+  <div class="field">
+    <label for="name-input">메모 작성자로 쓰입니다</label>
+    <input id="name-input" maxlength="40" autocomplete="off">
+  </div>
+  <p style="margin:0;font-size:12px;line-height:18px;color:var(--ink-tertiary)">
+    회의실 PC 등 공용 기기에서는 비워 두세요
+  </p>
+  <div class="modal-actions">
+    <button type="button" class="btn btn-ghost" id="name-clear">이 기기에서 지우기</button>
+    <button type="button" class="btn btn-primary" id="name-save">저장</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+<!--
+  10.6 — Supabase JS 가 차단되면 앱이 죽는다.
+  이때 데모 저장소로 조용히 넘어가면 실제 데이터가 있는 줄 알고 입력하게 되고,
+  그 입력은 어디에도 저장되지 않는다. 반드시 명시적으로 막고 알린다.
+-->
+<div id="blocked" role="alertdialog" aria-modal="true" aria-labelledby="blocked-title" hidden>
+  <div class="blocked-card">
+    <h2 id="blocked-title" tabindex="-1">연결에 필요한 파일을 불러오지 못했습니다</h2>
+    <p>네트워크 담당자에게 <code>cdn.jsdelivr.net</code> 허용을 요청해 주세요</p>
+    <p class="blocked-sub">
+      이 화면에서는 업무를 보거나 등록할 수 없습니다.
+      임시로 쓰려면 라이브러리 파일을 <code>board.html</code> 옆에 두고
+      스크립트 주소를 바꾸면 됩니다
+    </p>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"
+        onerror="window.__sbBlocked=true"></script>
+<script>
+(function(){
+'use strict';
+
+/* ==========================================================================
+   설정 — 배포 시 여기 두 줄만 채운다. 비워 두면 데모 저장소로 뜬다.
+   ========================================================================== */
+var CONFIG = {
+  url: '',
+  anonKey: ''
+};
+
+/* ==========================================================================
+   유틸
+   ========================================================================== */
+
+// 10.5 출력 이스케이프 — 사용자 입력은 예외 없이 이 함수를 거친다
+function esc(v){
+  return String(v == null ? '' : v)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+function uid(){
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){
+    var r = Math.random()*16|0, v = c === 'x' ? r : (r&0x3|0x8);
+    return v.toString(16);
+  });
+}
+
+var STATUSES = [
+  {key:'todo',  label:'할 일'},
+  {key:'doing', label:'진행 중'},
+  {key:'done',  label:'완료'}
+];
+var PRIORITIES = [
+  {key:'high',   label:'높음'},
+  {key:'medium', label:'중간'},
+  {key:'low',    label:'낮음'}
+];
+function statusLabel(k){ for(var i=0;i<3;i++) if(STATUSES[i].key===k) return STATUSES[i].label; return k; }
+function priorityLabel(k){ for(var i=0;i<3;i++) if(PRIORITIES[i].key===k) return PRIORITIES[i].label; return k; }
+
+// 10.7 날짜 표기
+function todayStr(){
+  var d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+// 브라우저 자정 기준 날짜 차 (F-08)
+function daysUntil(dateStr){
+  if (!dateStr) return null;
+  var p = String(dateStr).slice(0,10).split('-');
+  var due = new Date(+p[0], +p[1]-1, +p[2]);
+  var now = new Date();
+  var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((due - today) / 86400000);
+}
+function dueChip(task){
+  if (task.status === 'done') return {text:'완료', cls:''};
+  var d = daysUntil(task.due_date);
+  if (d === null) return {text:'날짜 없음', cls:'none'};
+  if (d < 0)  return {text:'D+' + (-d), cls:'late'};
+  if (d === 0) return {text:'D-Day', cls:'soon'};
+  if (d <= 3) return {text:'D-' + d, cls:'soon'};
+  return {text:'D-' + d, cls:''};
+}
+function isLate(task){
+  if (task.status === 'done' || !task.due_date) return false;
+  return daysUntil(task.due_date) < 0;
+}
+function relTime(iso){
+  if (!iso) return '';
+  var diff = Date.now() - new Date(iso).getTime();
+  if (diff < 60000) return '방금';
+  if (diff < 3600000) return Math.floor(diff/60000) + '분 전';
+  if (diff < 86400000) return Math.floor(diff/3600000) + '시간 전';
+  var d = new Date(iso);
+  return (d.getMonth()+1) + '/' + d.getDate() + ' ' +
+    String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+// 6.4 담당자 배지 — 색상이 아닌 명도 3단계
+var BADGE_TONES = ['#C7CFDA','#AEB9C7','#95A3B4'];
+function badgeTone(name){
+  var h = 0;
+  for (var i=0;i<name.length;i++) h = (h*31 + name.charCodeAt(i)) >>> 0;
+  return BADGE_TONES[h % 3];
+}
+
+// F-01 이웃 중간값
+function midpoint(prev, next){
+  if (prev == null && next == null) return 0;
+  if (prev == null) return next - 1;
+  if (next == null) return prev + 1;
+  return (prev + next) / 2;
+}
+
+var DONE_WINDOW_DAYS = 14;
+function withinDoneWindow(task){
+  // 완료 14일 필터는 completed_at 기준이다. updated_at 을 쓰면 완료 카드의
+  // 메모를 지우기만 해도 다시 최근 항목으로 올라온다. (16.3-4)
+  if (!task.completed_at) return true;
+  return (Date.now() - new Date(task.completed_at).getTime()) < DONE_WINDOW_DAYS*86400000;
+}
+
+/* ==========================================================================
+   저장소 — Supabase 와 데모가 같은 인터페이스를 구현한다 (10.5, ADR-11)
+   ========================================================================== */
+
+// 소프트 삭제이므로 삭제/복구는 별도 메서드가 아니라 updateTask 한 번이다 (F-03)
+function createSupabaseStore(){
+  var sb = window.supabase.createClient(CONFIG.url, CONFIG.anonKey, {
+    realtime:{ params:{ eventsPerSecond:20 } }
+  });
+  var handlers = {};
+
+  function fail(res){ if (res.error) throw res.error; return res.data; }
+
+  return {
+    mode:'supabase',
+    listTasks:function(){
+      return sb.from('tasks').select('*').is('deleted_at', null)
+        .order('sort_order',{ascending:true}).then(fail);
+    },
+    createTask:function(patch){
+      return sb.from('tasks').insert(patch).select().single().then(fail);
+    },
+    updateTask:function(id, patch){
+      return sb.from('tasks').update(patch).eq('id', id).select().single().then(fail);
+    },
+    listComments:function(taskId){
+      return sb.from('comments').select('*').eq('task_id', taskId)
+        .order('created_at',{ascending:true}).then(fail);
+    },
+    createComment:function(row){
+      return sb.from('comments').insert(row).select().single().then(fail);
+    },
+    deleteComment:function(id){
+      return sb.from('comments').delete().eq('id', id).then(function(r){ if(r.error) throw r.error; });
+    },
+    // CSV 의 메모 수 컬럼용 (F-09)
+    countComments:function(){
+      return sb.from('comments').select('task_id').then(fail).then(function(rows){
+        var m = {};
+        rows.forEach(function(r){ m[r.task_id] = (m[r.task_id] || 0) + 1; });
+        return m;
+      });
+    },
+    // F-10 담당자 목록
+    listMembers:function(){
+      return sb.from('members').select('*').order('sort_order',{ascending:true}).then(fail);
+    },
+    createMember:function(name){
+      return sb.from('members').insert({ name:name }).select().single().then(fail);
+    },
+    updateMember:function(id, patch){
+      return sb.from('members').update(patch).eq('id', id).select().single().then(fail);
+    },
+    deleteMember:function(id){
+      return sb.from('members').delete().eq('id', id).then(function(r){ if(r.error) throw r.error; });
+    },
+    // 이름을 바꿀 때 같은 이름의 업무를 한꺼번에 옮긴다 (F-10)
+    renameAssignee:function(from, to){
+      return sb.from('tasks').update({ assignee:to }).eq('assignee', from)
+        .is('deleted_at', null).then(function(r){ if(r.error) throw r.error; });
+    },
+    // F-11 활동 로그
+    listActivity:function(limit){
+      return sb.from('activity_log').select('*')
+        .order('created_at',{ascending:false}).limit(limit).then(fail);
+    },
+    logActivity:function(row){
+      return sb.from('activity_log').insert(row).then(function(r){ if(r.error) throw r.error; });
+    },
+    on:function(evt, fn){ handlers[evt] = fn; },
+    connect:function(){
+      sb.channel('board')
+        .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},function(p){
+          if (handlers.task) handlers.task({ type:p.eventType, row:p.new, old:p.old, actor:null });
+        })
+        .on('postgres_changes',{event:'*',schema:'public',table:'comments'},function(p){
+          if (handlers.comment) handlers.comment({ type:p.eventType, row:p.new, old:p.old });
+        })
+        .subscribe(function(status){
+          if (handlers.status) handlers.status(status === 'SUBSCRIBED' ? 'online' : 'offline', status);
+        });
+    }
+  };
+}
+
+// 데모 저장소 — localStorage + BroadcastChannel.
+// 탭 간 동기화까지 흉내 내므로 Supabase 없이도 15.3 의 2탭 검수를 돌려볼 수 있다.
+// 자기 자신에게도 이벤트를 되돌려 보낸다. 서버가 에코를 돌려주는 상황을
+// 그대로 재현해야 에코 억제가 실제로 검증된다.
+function createDemoStore(seedCount){
+  var KEY = 'board-demo-v1';
+  var handlers = {};
+  var chan = window.BroadcastChannel ? new BroadcastChannel(KEY) : null;
+
+  function read(){
+    try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch(e){ return null; }
+  }
+  function write(db){ localStorage.setItem(KEY, JSON.stringify(db)); }
+
+  function seed(){
+    var now = Date.now();
+    function iso(msAgo){ return new Date(now - msAgo).toISOString(); }
+    function due(days){
+      var d = new Date(now + days*86400000);
+      return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    }
+    var t = [
+      {title:'예산안 1차 검토', assignee:'김서연', due_date:due(3),  priority:'high',   status:'todo',  sort_order:1},
+      {title:'감사 자료 취합',   assignee:'이준호', due_date:due(-1), priority:'high',   status:'doing', sort_order:1},
+      {title:'회의실 예약 정리', assignee:'',       due_date:null,    priority:'low',    status:'todo',  sort_order:2},
+      {title:'9월 워크숍 장소 확정', assignee:'박민지', due_date:due(0), priority:'medium', status:'doing', sort_order:2},
+      {title:'상반기 결산 보고', assignee:'김서연', due_date:due(-5), priority:'medium', status:'todo',  sort_order:3},
+      {title:'비품 신청서 제출', assignee:'박민지', due_date:due(12), priority:'low',    status:'todo',  sort_order:4},
+      {title:'8월 주간보고 취합', assignee:'이준호', due_date:due(-2), priority:'medium', status:'done', sort_order:1, completed_at:iso(2*86400000)},
+      {title:'상견례 자료 배포', assignee:'김서연', due_date:due(-20), priority:'low',   status:'done', sort_order:2, completed_at:iso(20*86400000)}
+    ];
+    var tasks = t.map(function(x){
+      return {
+        id:uid(), title:x.title, description:'', assignee:x.assignee,
+        due_date:x.due_date, priority:x.priority, status:x.status,
+        sort_order:x.sort_order, completed_at:x.completed_at || null, deleted_at:null,
+        created_at:iso(86400000), updated_at:iso(3600000)
+      };
+    });
+    var comments = [
+      {id:uid(), task_id:tasks[1].id, author:'이준호', content:'1차 자료 취합 완료', created_at:iso(3*3600000)},
+      {id:uid(), task_id:tasks[1].id, author:'김서연', content:'회계팀 회신 대기 중입니다', created_at:iso(3600000)}
+    ];
+    var members = ['김서연','이준호','박민지'].map(function(n,i){
+      return { id:uid(), name:n, sort_order:i };
+    });
+    return { tasks:tasks, comments:comments, members:members, activity:[] };
+  }
+
+  // 성능 확인용 대량 시드. `?seed=200` 으로만 켜진다 (PRD 4장 스크롤 성능)
+  function seedMany(n){
+    var names = ['김서연','이준호','박민지','최도현','정하윤','', '오세진','한지우'];
+    var prios = ['high','medium','low'];
+    var stats = ['todo','todo','doing','done'];
+    var now = Date.now();
+    var tasks = [];
+    for (var i = 0; i < n; i++){
+      var st = stats[i % stats.length];
+      var off = (i % 40) - 12;
+      var d = new Date(now + off*86400000);
+      tasks.push({
+        id:uid(),
+        title:'성능 확인용 업무 ' + (i+1) + ' — 제목이 두 줄을 넘기는 경우도 섞어 본다',
+        description:'', assignee:names[i % names.length],
+        due_date: (i % 5 === 0) ? null :
+          d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),
+        priority:prios[i % 3], status:st, sort_order:i,
+        completed_at: st === 'done' ? new Date(now - (i % 30)*86400000).toISOString() : null,
+        deleted_at:null,
+        created_at:new Date(now - 86400000).toISOString(),
+        updated_at:new Date(now - 3600000).toISOString()
+      });
+    }
+    return { tasks:tasks, comments:[], members:[], activity:[] };
+  }
+
+  var db = read();
+  if (seedCount > 0) { db = seedMany(seedCount); write(db); }
+  else if (!db) { db = seed(); write(db); }
+  // 예전 데모 데이터에는 members·activity 가 없다
+  db.members = db.members || [];
+  db.activity = db.activity || [];
+
+  function emit(kind, evt){
+    if (chan) chan.postMessage({kind:kind, evt:evt});
+    // 자기 자신에게도 — 서버 에코 재현
+    setTimeout(function(){ if (handlers[kind]) handlers[kind](evt); }, 60);
+  }
+  if (chan) chan.onmessage = function(m){
+    db = read() || db;
+    if (handlers[m.data.kind]) handlers[m.data.kind](m.data.evt);
+  };
+
+  function delay(v){ return new Promise(function(res){ setTimeout(function(){ res(v); }, 80); }); }
+
+  return {
+    mode:'demo',
+    listTasks:function(){
+      db = read() || db;
+      return delay(db.tasks.filter(function(t){ return t.deleted_at == null; })
+        .map(function(t){ return Object.assign({}, t); }));
+    },
+    createTask:function(patch){
+      db = read() || db;
+      var row = Object.assign({
+        id:uid(), title:'', description:'', assignee:'', due_date:null,
+        priority:'medium', status:'todo', sort_order:0,
+        completed_at:null, deleted_at:null,
+        created_at:new Date().toISOString(), updated_at:new Date().toISOString()
+      }, patch);
+      if (row.status === 'done') row.completed_at = new Date().toISOString();
+      db.tasks.push(row); write(db);
+      emit('task', { type:'INSERT', row:Object.assign({},row), old:null, actor:state.myName });
+      return delay(Object.assign({}, row));
+    },
+    updateTask:function(id, patch){
+      db = read() || db;
+      var i = -1;
+      for (var k=0;k<db.tasks.length;k++) if (db.tasks[k].id === id) { i = k; break; }
+      if (i < 0) return Promise.reject(new Error('업무를 찾지 못했습니다'));
+      var before = Object.assign({}, db.tasks[i]);
+      var row = Object.assign(db.tasks[i], patch);
+      row.updated_at = new Date().toISOString();
+      // setup.sql 의 completed_at 트리거와 같은 동작 (3.3)
+      if (patch.status !== undefined && patch.status !== before.status){
+        row.completed_at = patch.status === 'done' ? new Date().toISOString() : null;
+      }
+      write(db);
+      emit('task', { type:'UPDATE', row:Object.assign({},row), old:before, actor:state.myName });
+      return delay(Object.assign({}, row));
+    },
+    listComments:function(taskId){
+      db = read() || db;
+      return delay(db.comments.filter(function(c){ return c.task_id === taskId; })
+        .map(function(c){ return Object.assign({}, c); }));
+    },
+    createComment:function(rowIn){
+      db = read() || db;
+      var row = Object.assign({id:uid(), created_at:new Date().toISOString()}, rowIn);
+      db.comments.push(row); write(db);
+      emit('comment', { type:'INSERT', row:Object.assign({},row), old:null });
+      return delay(Object.assign({}, row));
+    },
+    deleteComment:function(id){
+      db = read() || db;
+      var gone = null;
+      db.comments = db.comments.filter(function(c){
+        if (c.id === id) { gone = c; return false; }
+        return true;
+      });
+      write(db);
+      emit('comment', { type:'DELETE', row:null, old:gone });
+      return delay();
+    },
+    countComments:function(){
+      db = read() || db;
+      var m = {};
+      db.comments.forEach(function(c){ m[c.task_id] = (m[c.task_id] || 0) + 1; });
+      return delay(m);
+    },
+    listMembers:function(){
+      db = read() || db;
+      return delay((db.members || []).slice().sort(function(a,b){ return a.sort_order - b.sort_order; }));
+    },
+    createMember:function(name){
+      db = read() || db;
+      db.members = db.members || [];
+      if (db.members.some(function(m){ return m.name === name; })){
+        return Promise.reject(new Error('이미 있는 이름입니다'));   // members.name UNIQUE
+      }
+      var row = { id:uid(), name:name, sort_order:db.members.length };
+      db.members.push(row); write(db);
+      return delay(Object.assign({}, row));
+    },
+    updateMember:function(id, patch){
+      db = read() || db;
+      db.members = db.members || [];
+      var m = null;
+      db.members.forEach(function(x){ if (x.id === id) m = x; });
+      if (!m) return Promise.reject(new Error('담당자를 찾지 못했습니다'));
+      if (patch.name && db.members.some(function(x){ return x.id !== id && x.name === patch.name; })){
+        return Promise.reject(new Error('이미 있는 이름입니다'));
+      }
+      Object.assign(m, patch); write(db);
+      return delay(Object.assign({}, m));
+    },
+    deleteMember:function(id){
+      db = read() || db;
+      db.members = (db.members || []).filter(function(x){ return x.id !== id; });
+      write(db);
+      return delay();
+    },
+    renameAssignee:function(from, to){
+      db = read() || db;
+      db.tasks.forEach(function(t){
+        if (t.assignee === from && t.deleted_at == null){
+          t.assignee = to;
+          t.updated_at = new Date().toISOString();
+          emit('task', { type:'UPDATE', row:Object.assign({},t), old:null, actor:state.myName });
+        }
+      });
+      write(db);
+      return delay();
+    },
+    listActivity:function(limit){
+      db = read() || db;
+      return delay((db.activity || []).slice()
+        .sort(function(a,b){ return String(b.created_at).localeCompare(String(a.created_at)); })
+        .slice(0, limit));
+    },
+    logActivity:function(row){
+      db = read() || db;
+      db.activity = db.activity || [];
+      db.activity.push(Object.assign({ id:uid(), created_at:new Date().toISOString() }, row));
+      write(db);
+      return delay();
+    },
+    on:function(evt, fn){ handlers[evt] = fn; },
+    connect:function(){ if (handlers.status) handlers.status('online','SUBSCRIBED'); }
+  };
+}
+
+/* ==========================================================================
+   상태
+   ========================================================================== */
+var CLIENT_ID = uid();
+
+var state = {
+  tasks:[],
+  comments:{},          // taskId -> []
+  loading:true,
+  online:true,
+  openId:null,
+  showAllDone:false,
+  tab:'todo',
+  myName:'',
+  lastFocusedCardId:null,
+  conflicts:{},         // field -> {actor, value}
+  lifted:null,          // 키보드 드래그 중인 카드 id
+  members:[],           // F-10
+  activity:[],          // F-11
+  activityOpen:false,
+  // F-07 — 필터 간 AND, 같은 필터 안의 다중 선택은 OR
+  filters:{ a:[], p:[], q:'', late:false, mine:false, d:'' }
+};
+
+/* ---------- 활동 로그 기록 (F-11) ----------
+   어떤 조작을 남길지는 제품 판단이므로 DB 트리거가 아니라 앱에서 명시적으로 넣는다.
+   같은 컬럼 안의 순서 변경과 제목·설명 자동 저장은 기록하지 않는다.
+   그것까지 남기면 로그가 타이핑 기록으로 뒤덮여 쓸모가 없어진다.
+   실패해도 앱을 멈추지 않는다. 로그는 보조 기능이다. */
+var LOGGED_FIELDS = { status:'상태', assignee:'담당자', due_date:'마감일' };
+
+function logActivity(task, action, detail){
+  if (!store || !store.logActivity) return;
+  store.logActivity({
+    task_id: (task && String(task.id).indexOf('tmp-') !== 0) ? task.id : null,
+    task_title: (task && task.title) || '',   // 원본이 사라져도 읽히도록 스냅샷
+    actor: state.myName || '이름 미설정',
+    action: action,
+    detail: detail || ''
+  }).then(function(){
+    if (state.activityOpen) loadActivity();
+  }).catch(function(e){
+    console.warn('활동 로그를 남기지 못했습니다', e);
+  });
+}
+
+/* ---------- 글자 수 안내 (7.4) ----------
+   초과하면 오류, 가까워지면 남은 글자 수를 미리 보여 준다.
+   DB 의 CHECK 가 최종 방어선이고 이건 그 앞의 안내다. */
+function wireCounter(input, max, err, overMsg){
+  if (!input || !err) return;
+  function update(){
+    var n = input.value.trim().length;
+    if (n > max){
+      err.textContent = overMsg + ' (' + (n - max) + '자 초과)';
+      err.hidden = false;
+    } else if (n > max - 20){
+      err.textContent = (max - n) + '자 남았습니다';
+      err.hidden = false;
+    } else {
+      err.hidden = true;
+    }
+  }
+  input.addEventListener('input', update);
+  update();
+}
+
+/* ---------- 필터 ↔ URL 쿼리스트링 (F-07) ---------- */
+var NONE_KEY = '__none__';   // 담당자 미지정 내부 키 (10.7)
+
+function readFiltersFromURL(){
+  var sp = new URLSearchParams(location.search);
+  var f = state.filters;
+  f.a = (sp.get('a') || '').split(',').filter(Boolean);
+  f.p = (sp.get('p') || '').split(',').filter(Boolean);
+  f.q = sp.get('q') || '';
+  f.late = sp.get('late') === '1';
+  f.mine = sp.get('mine') === '1';
+  f.d = sp.get('d') || '';
+}
+
+function writeFiltersToURL(){
+  var f = state.filters;
+  var sp = new URLSearchParams();
+  if (f.a.length) sp.set('a', f.a.join(','));
+  if (f.p.length) sp.set('p', f.p.join(','));
+  if (f.q) sp.set('q', f.q);
+  if (f.late) sp.set('late','1');
+  if (f.mine) sp.set('mine','1');
+  if (f.d) sp.set('d', f.d);
+  var qs = sp.toString();
+  // 뒤로가기 기록을 더럽히지 않는다
+  history.replaceState(null, '', qs ? (location.pathname + '?' + qs) : location.pathname);
+}
+
+function filtersActive(){
+  var f = state.filters;
+  return !!(f.a.length || f.p.length || f.q || f.late || f.mine || f.d);
+}
+
+function clearFilters(){
+  state.filters = { a:[], p:[], q:'', late:false, mine:false, d:'' };
+  var q = document.getElementById('q');
+  if (q) q.value = '';
+  writeFiltersToURL();
+  renderAll();
+}
+
+function matchesFilter(t){
+  var f = state.filters;
+  if (f.a.length){
+    var key = (t.assignee || '') === '' ? NONE_KEY : t.assignee;
+    if (f.a.indexOf(key) < 0) return false;          // 같은 필터 안은 OR
+  }
+  if (f.p.length && f.p.indexOf(t.priority) < 0) return false;
+  if (f.late && !isLate(t)) return false;
+  if (f.mine && (!state.myName || t.assignee !== state.myName)) return false;
+  if (f.d && String(t.due_date || '') !== f.d) return false;
+  if (f.q){
+    var q = f.q.toLowerCase();                        // 대소문자 무시
+    if (((t.title || '') + ' ' + (t.description || '')).toLowerCase().indexOf(q) < 0) return false;
+  }
+  return true;                                        // 필터 간은 AND
+}
+
+var store = null;
+
+try { state.myName = localStorage.getItem('board-my-name') || ''; } catch(e){}
+
+/* ---------- 에코 억제 (10.5) ----------
+   낙관적 업데이트로 이미 반영한 내 변경이 구독으로 되돌아온다.
+   내가 방금 한 조작을 내게 다시 알리는 것은 정보가 아니라 소음이다.  */
+var ECHO_TTL = 2000;
+var recentWrites = new Map();
+
+function rememberWrite(id, patch){
+  var at = Date.now();
+  Object.keys(patch).forEach(function(f){
+    recentWrites.set(id + ' ' + f, { value:patch[f], at:at });
+  });
+}
+function sameValue(a, b){
+  if (a === b) return true;
+  if (a == null && b == null) return true;
+  if (a == null || b == null) return false;
+  return String(a) === String(b);
+}
+function isEcho(id, field, value){
+  var k = id + ' ' + field;
+  var e = recentWrites.get(k);
+  if (!e) return false;
+  if (Date.now() - e.at > ECHO_TTL) { recentWrites.delete(k); return false; }
+  return sameValue(e.value, value);
+}
+setInterval(function(){
+  var now = Date.now();
+  recentWrites.forEach(function(v,k){ if (now - v.at > ECHO_TTL) recentWrites.delete(k); });
+}, 4000);
+
+/* ---------- aria-live — 1초 내 연속 변경은 마지막 것만 (8장) ---------- */
+var liveTimer = null;
+function announce(msg){
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(function(){
+    document.getElementById('live').textContent = msg;
+  }, 1000);
+}
+
+/* ==========================================================================
+   조회 보조
+   ========================================================================== */
+function byId(id){
+  for (var i=0;i<state.tasks.length;i++) if (state.tasks[i].id === id) return state.tasks[i];
+  return null;
+}
+function columnTasks(status){
+  var list = state.tasks.filter(function(t){
+    return t.status === status && matchesFilter(t);
+  });
+  if (status === 'done' && !state.showAllDone) list = list.filter(withinDoneWindow);
+  list.sort(function(a,b){
+    // 담당자 미지정 카드는 할 일 컬럼 최상단 (F-02 설계 판단, 15.1)
+    if (status === 'todo'){
+      var au = (a.assignee||'') === '' ? 0 : 1;
+      var bu = (b.assignee||'') === '' ? 0 : 1;
+      if (au !== bu) return au - bu;
+    }
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    return String(a.created_at).localeCompare(String(b.created_at));
+  });
+  return list;
+}
+function hiddenDoneCount(){
+  return state.tasks.filter(function(t){
+    return t.status === 'done' && matchesFilter(t) && !withinDoneWindow(t);
+  }).length;
+}
+// 레일 대상 — 완료가 아니고 마감일이 있는 업무. 필터도 함께 적용된다 (F-05)
+function railTasks(){
+  return state.tasks.filter(function(t){
+    return t.status !== 'done' && t.due_date && matchesFilter(t);
+  });
+}
+function lateTasks(){
+  return state.tasks.filter(function(t){ return isLate(t) && matchesFilter(t); });
+}
+
+/* ==========================================================================
+   렌더 — 상태 변경 시 보드 전체 재구성 (10.5)
+   상세 패널은 별도 DOM 이라 재구성의 영향을 받지 않는다
+   ========================================================================== */
+var boardEl = document.getElementById('board');
+var tabsEl = document.getElementById('tabs');
+
+function cardHTML(t){
+  var chip = dueChip(t);
+  var prio = priorityLabel(t.priority);
+  var who = (t.assignee||'') === '' ? '담당자 없음' : t.assignee;
+  var label = t.title + ', 담당자 ' + who + ', 우선순위 ' + prio + ', ' +
+              (t.status === 'done' ? '완료' : (t.due_date ? chip.text : '마감일 없음'));
+
+  // members 에 없는 이름은 배지 우하단에 흐린 점 (F-10)
+  var offList = (t.assignee||'') !== '' && !isMember(t.assignee);
+  var badge = (t.assignee||'') === ''
+    ? '<span class="badge none" aria-hidden="true"></span>'
+    : '<span class="badge" aria-hidden="true" style="background:' + badgeTone(t.assignee) + '">' +
+      esc(t.assignee.slice(0,1)) +
+      (offList ? '<span class="off" title="담당자 목록에 없는 이름"></span>' : '') +
+      '</span>';
+
+  return '' +
+  '<article class="card' + (t.status==='done'?' done':'') + (state.lifted===t.id?' lifted':'') + '"' +
+    ' role="listitem" tabindex="0" data-id="' + esc(t.id) + '"' +
+    ' draggable="' + (state.online && t.id.indexOf('tmp-') !== 0 ? 'true' : 'false') + '"' +
+    ' aria-label="' + esc(label) + '"' +
+    ' aria-grabbed="' + (state.lifted===t.id ? 'true' : 'false') + '">' +
+    (isLate(t) ? '<span class="late-marker" aria-hidden="true"></span>' : '') +
+    '<span class="edge ' + esc(t.priority) + '" role="img" aria-label="우선순위 ' + esc(prio) + '"></span>' +
+    '<div class="card-body">' +
+      '<div class="card-title">' + esc(t.title) + '</div>' +
+      '<div class="card-meta">' +
+        badge +
+        '<span class="assignee">' + esc(who) + '</span>' +
+        '<span class="chip ' + chip.cls + '">' + esc(chip.text) + '</span>' +
+      '</div>' +
+      (t.status !== 'done'
+        ? '<button type="button" class="next-step" data-next="' + esc(t.id) + '">' +
+          (t.status === 'todo' ? '진행 중으로 →' : '완료로 →') + '</button>'
+        : '') +
+    '</div>' +
+  '</article>';
+}
+
+function renderBoard(){
+  if (state.loading){
+    boardEl.innerHTML = STATUSES.map(function(){
+      return '<div class="col"><div class="col-head"><h2>&nbsp;</h2></div>' +
+        '<div class="dropzone">' +
+        '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>' +
+        '</div></div>';
+    }).join('');
+    return;
+  }
+
+  var total = state.tasks.length;
+
+  boardEl.innerHTML = STATUSES.map(function(s){
+    var list = columnTasks(s.key);
+    var cards = list.map(cardHTML).join('');
+
+    var empty = '';
+    if (list.length === 0){
+      if (filtersActive() && s.key === 'todo'){
+        // 7.1 — 검색 결과 없음 / 필터 결과 없음
+        empty = state.filters.q
+          ? '<div class="empty"><strong>\'' + esc(state.filters.q) + '\'에 맞는 업무가 없습니다</strong><br>' +
+            '다른 단어로 찾거나 필터를 해제해 보세요</div>'
+          : '<div class="empty"><strong>조건에 맞는 업무가 없습니다</strong></div>';
+      } else if (filtersActive()){
+        empty = '<div class="empty">조건에 맞는 업무가 없습니다</div>';
+      } else {
+        empty = total === 0 && s.key === 'todo'
+          ? '<div class="empty"><strong>첫 업무를 올려보세요</strong><br>제목만 적어도 카드가 만들어집니다</div>'
+          : '<div class="empty">여기로 카드를 끌어오세요</div>';
+      }
+    }
+
+    var more = '';
+    if (s.key === 'done'){
+      var n = hiddenDoneCount();
+      if (n > 0 && !state.showAllDone){
+        more = '<button type="button" class="more-done" id="more-done">지난 완료 ' + n + '건 더 보기</button>';
+      } else if (state.showAllDone && n > 0){
+        more = '<button type="button" class="more-done" id="less-done">최근 14일만 보기</button>';
+      }
+    }
+
+    return '' +
+    '<section class="col' + (state.tab === s.key ? ' active' : '') + '" data-status="' + s.key + '">' +
+      '<div class="col-head">' +
+        (s.key === 'doing' ? '<span class="dot" aria-hidden="true"></span>' : '') +
+        '<h2>' + s.label + '</h2>' +
+        '<span class="count mono">' + list.length + '</span>' +
+      '</div>' +
+      '<div class="dropzone" role="list" aria-label="' + s.label + '" data-status="' + s.key + '">' +
+        cards + empty +
+      '</div>' +
+      more +
+    '</section>';
+  }).join('');
+
+  tabsEl.innerHTML = STATUSES.map(function(s){
+    return '<button type="button" role="tab" data-tab="' + s.key + '"' +
+      ' aria-selected="' + (state.tab === s.key) + '">' +
+      s.label + ' <span class="mono">' + columnTasks(s.key).length + '</span></button>';
+  }).join('');
+
+  renderChrome();
+}
+
+function flashCard(id){
+  var el = boardEl.querySelector('.card[data-id="' + CSS.escape(id) + '"]');
+  if (!el) return;
+  el.classList.remove('flash');
+  void el.offsetWidth;
+  el.classList.add('flash');
+}
+
+/* ---------- 마감 레일 (F-05) ---------- */
+var RAIL_DAYS = 14;
+var MAX_TICKS = 6;
+
+function dateAfter(days){
+  var d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function tickHTML(t, cls){
+  var who = (t.assignee||'') === '' ? '담당자 없음' : t.assignee;
+  return '<button type="button" class="rail-tick ' + (cls||'') + '" data-tick="' + esc(t.id) + '"' +
+    ' title="' + esc(t.title + ' · ' + who) + '"' +
+    ' aria-label="' + esc(t.title + ', ' + who + '로 이동') + '"></button>';
+}
+
+function renderRail(){
+  var el = document.getElementById('rail');
+  if (!el) return;
+
+  var items = railTasks();
+  var late = items.filter(function(t){ return daysUntil(t.due_date) < 0; });
+
+  var buckets = {};
+  items.forEach(function(t){
+    var d = daysUntil(t.due_date);
+    if (d < 0 || d >= RAIL_DAYS) return;
+    (buckets[d] = buckets[d] || []).push(t);
+  });
+
+  var lateTicks = late.slice(0, MAX_TICKS).map(function(t){ return tickHTML(t); }).join('');
+  if (late.length > MAX_TICKS){
+    // 지연 구역이 넘치면 접는다. 클릭은 지연 필터로 (개별 날짜가 아니므로)
+    lateTicks += '<button type="button" class="rail-more" data-late="1">+' + (late.length - MAX_TICKS) + '</button>';
+  }
+
+  var days = '';
+  for (var i = 0; i < RAIL_DAYS; i++){
+    var list = buckets[i] || [];
+    var d = dateAfter(i);
+    var shown = list.slice(0, MAX_TICKS).map(function(t){
+      return tickHTML(t, daysUntil(t.due_date) <= 3 ? 'soon' : '');
+    }).join('');
+    if (list.length > MAX_TICKS){
+      // 한 날짜의 눈금이 넘치면 +n. 클릭하면 그 날짜 필터가 걸린다
+      shown += '<button type="button" class="rail-more" data-date="' + d + '">+' +
+               (list.length - MAX_TICKS) + '</button>';
+    }
+    var label = (i % 7 === 0 || i === 0)
+      ? '<span class="day-label">' + (i === 0 ? '오늘' : (parseInt(d.slice(5,7),10) + '/' + parseInt(d.slice(8,10),10))) + '</span>'
+      : '';
+    days += '<div class="rail-day' + (i === 0 ? ' today' : '') + '" data-day="' + d + '">' + shown + label + '</div>';
+  }
+
+  el.innerHTML =
+    '<div class="rail-late-zone">' +
+      '<button type="button" class="rail-late' + (late.length ? '' : ' zero') + '"' +
+        ' id="rail-late" aria-pressed="' + (state.filters.late ? 'true' : 'false') + '">' +
+        (late.length ? '지연 <span class="mono">' + late.length + '</span>' : '지연 없음') +
+      '</button>' +
+      '<div class="rail-late-ticks">' + lateTicks + '</div>' +
+    '</div>' +
+    '<div class="rail-track">' + days + '</div>';
+}
+
+/* ---------- 필터 UI (F-07) ---------- */
+function assigneeOptions(){
+  // members 에 등록된 이름이 위, 카드에만 있는 이름이 아래 그룹 (F-10)
+  var onList = state.members.map(function(m){ return m.name; })
+    .sort(function(a,b){ return a.localeCompare(b, 'ko'); });
+
+  var seen = {};
+  state.tasks.forEach(function(t){
+    var a = (t.assignee || '').trim();
+    if (a && !isMember(a)) seen[a] = true;
+  });
+  var offList = Object.keys(seen).sort(function(a,b){ return a.localeCompare(b, 'ko'); });
+
+  return {
+    onList: [{ key:NONE_KEY, label:'담당자 없음' }].concat(onList.map(function(n){
+      return { key:n, label:n };
+    })),
+    offList: offList.map(function(n){ return { key:n, label:n }; })
+  };
+}
+
+function renderFilterMenus(){
+  var am = document.querySelector('#dd-assignee .dropdown-menu');
+  var opts = assigneeOptions();
+  function row(o){
+    return '<label><input type="checkbox" data-f="a" value="' + esc(o.key) + '"' +
+      (state.filters.a.indexOf(o.key) >= 0 ? ' checked' : '') + '> ' + esc(o.label) + '</label>';
+  }
+  am.innerHTML = opts.onList.map(row).join('') +
+    (opts.offList.length
+      ? '<div style="padding:8px 12px 4px;font-size:12px;color:var(--ink-tertiary);' +
+        'border-top:1px solid var(--line);margin-top:4px">목록에 없는 담당자</div>' +
+        opts.offList.map(row).join('')
+      : '');
+
+  var pm = document.querySelector('#dd-priority .dropdown-menu');
+  pm.innerHTML = PRIORITIES.map(function(p){
+    return '<label><input type="checkbox" data-f="p" value="' + p.key + '"' +
+      (state.filters.p.indexOf(p.key) >= 0 ? ' checked' : '') + '> ' + p.label + '</label>';
+  }).join('');
+}
+
+function renderActiveFilters(){
+  var el = document.getElementById('active-filters');
+  var f = state.filters;
+  var chips = [];
+
+  f.a.forEach(function(v){
+    chips.push({ label:'담당자 ' + (v === NONE_KEY ? '없음' : v), k:'a', v:v });
+  });
+  f.p.forEach(function(v){
+    chips.push({ label:'우선순위 ' + priorityLabel(v), k:'p', v:v });
+  });
+  if (f.late) chips.push({ label:'지연만', k:'late' });
+  if (f.mine) chips.push({ label:'내 업무만', k:'mine' });
+  if (f.d)    chips.push({ label:'마감일 ' + f.d, k:'d' });
+  if (f.q)    chips.push({ label:'검색 ‘' + f.q + '’', k:'q' });
+
+  if (!chips.length){ el.innerHTML = ''; return; }
+
+  el.innerHTML = chips.map(function(c){
+    return '<span class="fchip">' + esc(c.label) +
+      '<button type="button" data-rm="' + esc(c.k) + '" data-rmv="' + esc(c.v || '') + '"' +
+      ' aria-label="' + esc(c.label + ' 해제') + '">✕</button></span>';
+  }).join('') + '<button type="button" class="btn btn-ghost" id="clear-filters">모두 해제</button>';
+}
+
+function renderChrome(){
+  renderRail();
+  renderFilterMenus();
+  renderActiveFilters();
+
+  var n = lateTasks().length;
+  var chip = document.getElementById('late-chip');
+  document.getElementById('late-chip-n').textContent = n;
+  chip.setAttribute('aria-pressed', state.filters.late ? 'true' : 'false');
+
+  document.getElementById('t-mine').setAttribute('aria-pressed', state.filters.mine ? 'true' : 'false');
+  document.getElementById('csv-btn').textContent = 'CSV 내려받기 (' + csvTargets().length + '건)';
+}
+
+function renderAll(){ renderBoard(); }
+
+/* ==========================================================================
+   F-10 담당자 목록 관리
+   ========================================================================== */
+function isMember(name){
+  for (var i=0;i<state.members.length;i++) if (state.members[i].name === name) return true;
+  return false;
+}
+function doingCount(name){
+  return state.tasks.filter(function(t){
+    return t.status === 'doing' && t.assignee === name;
+  }).length;
+}
+function assigneeCount(name){
+  return state.tasks.filter(function(t){ return t.assignee === name; }).length;
+}
+
+function loadMembers(){
+  if (!store.listMembers) return Promise.resolve();
+  return store.listMembers().then(function(rows){
+    state.members = rows || [];
+    renderAll();
+  }).catch(function(e){
+    // members 테이블이 없어도 앱은 돌아가야 한다 (F-10 은 P2)
+    console.warn('담당자 목록을 불러오지 못했습니다', e);
+  });
+}
+
+function renderMembers(){
+  var el = document.getElementById('members-list');
+  if (!state.members.length){
+    el.innerHTML = '<p style="margin:0;color:var(--ink-tertiary);font-size:12px">' +
+      '등록된 담당자가 없습니다</p>';
+    return;
+  }
+  el.innerHTML = state.members.map(function(m){
+    return '<div class="member-row" data-member="' + esc(m.id) + '">' +
+      '<input value="' + esc(m.name) + '" maxlength="40" aria-label="' + esc(m.name) + ' 이름">' +
+      '<span class="count mono" title="진행 중 업무 수">' + doingCount(m.name) + '</span>' +
+      '<button type="button" data-save="' + esc(m.id) + '">저장</button>' +
+      '<button type="button" data-drop="' + esc(m.id) + '">삭제</button>' +
+    '</div>';
+  }).join('');
+}
+
+function addMember(name, then){
+  var err = document.getElementById('member-err');
+  err.hidden = true;
+  name = (name || '').trim();                 // 10.7 저장 전 trim
+  if (!name){ err.textContent = '이름을 입력해 주세요'; err.hidden = false; return; }
+  if (isMember(name)){ err.textContent = '이미 있는 이름입니다'; err.hidden = false; return; }
+
+  store.createMember(name).then(function(row){
+    state.members.push(row);
+    renderMembers();
+    renderAll();
+    document.getElementById('member-new').value = '';
+    // 상세 패널에서 `새 이름 추가`로 들어온 경우 그 업무에 바로 배정한다
+    if (pendingAssignTaskId){
+      var tid = pendingAssignTaskId;
+      pendingAssignTaskId = null;
+      closeModal();
+      save(tid, { assignee:name });
+      if (state.openId === tid) setFieldValue('assignee', name);
+    }
+    if (then) then(name);
+  }).catch(function(e){
+    err.textContent = '추가하지 못했습니다. 잠시 후 다시 시도해 주세요';
+    err.hidden = false;
+    console.error(e);
+  });
+}
+
+function renameMember(id, newName){
+  var m = null;
+  state.members.forEach(function(x){ if (x.id === id) m = x; });
+  if (!m) return;
+  newName = (newName || '').trim();
+  if (!newName || newName === m.name){ renderMembers(); return; }
+
+  var oldName = m.name;
+  var n = assigneeCount(oldName);
+
+  function apply(alsoTasks){
+    store.updateMember(id, { name:newName }).then(function(){
+      m.name = newName;
+      if (!alsoTasks){ renderMembers(); renderAll(); return; }
+      // tasks.assignee 는 FK 가 아니라 문자열이라 따로 옮겨야 한다 (F-10)
+      return store.renameAssignee(oldName, newName).then(function(){
+        state.tasks.forEach(function(t){ if (t.assignee === oldName) t.assignee = newName; });
+        renderMembers(); renderAll();
+        toast(n + '건의 담당자도 함께 바꿨습니다');
+      });
+    }).catch(function(e){
+      toast('바꾸지 못했습니다. 잠시 후 다시 시도해 주세요');
+      renderMembers();
+      console.error(e);
+    });
+  }
+
+  if (n > 0){
+    ask('담당자 이름을 바꿉니다', '카드 ' + n + '건도 함께 바꿀까요?', function(yes){
+      apply(yes);
+    });
+  } else {
+    apply(false);
+  }
+}
+
+function dropMember(id){
+  var m = null;
+  state.members.forEach(function(x){ if (x.id === id) m = x; });
+  if (!m) return;
+  var n = assigneeCount(m.name);
+  ask('담당자를 목록에서 지웁니다',
+      n > 0 ? ('카드 ' + n + '건의 담당자 표기는 그대로 남습니다. 계속할까요?')
+            : (m.name + ' 님을 목록에서 지울까요?'),
+    function(yes){
+      if (!yes) return;
+      store.deleteMember(id).then(function(){
+        state.members = state.members.filter(function(x){ return x.id !== id; });
+        renderMembers(); renderAll();
+      }).catch(function(e){
+        toast('지우지 못했습니다. 잠시 후 다시 시도해 주세요');
+        console.error(e);
+      });
+    }, '지우기');
+}
+
+/* ---------- 공용 확인창 ---------- */
+var askCb = null;
+function ask(title, body, cb, okLabel){
+  document.getElementById('ask-title').textContent = title;
+  document.getElementById('ask-body').textContent = body;
+  document.getElementById('ask-yes').textContent = okLabel || '예';
+  askCb = cb;
+  openModal('ask-modal','ask-no');
+}
+
+/* ==========================================================================
+   F-11 활동 로그
+   ========================================================================== */
+var ACTION_LABEL = {
+  create:'만듦', delete:'삭제함', restore:'되살림',
+  status:'상태를 바꿈', assignee:'담당자를 바꿈',
+  due_date:'마감일을 바꿈', comment_delete:'메모를 지움'
+};
+
+var activityEl = document.getElementById('activity');
+
+function loadActivity(){
+  if (!store.listActivity) return;
+  store.listActivity(30).then(function(rows){
+    state.activity = rows || [];
+    renderActivity();
+  }).catch(function(e){
+    state.activity = [];
+    activityEl.querySelector('.act-list').innerHTML =
+      '<p style="color:var(--ink-tertiary);font-size:12px">활동 기록을 불러오지 못했습니다</p>';
+    console.warn(e);
+  });
+}
+
+function renderActivity(){
+  var list = activityEl.querySelector('.act-list');
+  if (!list) return;
+  if (!state.activity.length){
+    list.innerHTML = '<p style="color:var(--ink-tertiary);font-size:12px">아직 기록이 없습니다</p>';
+    return;
+  }
+  list.innerHTML = state.activity.map(function(a){
+    var alive = a.task_id && byId(a.task_id);
+    var what = ACTION_LABEL[a.action] || a.action;
+    var line = a.actor + ' · ' + (a.task_title || '(제목 없음)') + ' · ' + what +
+               (a.detail ? (' (' + a.detail + ')') : '');
+    return '<button type="button" class="act-row"' +
+      (alive ? ' data-goto="' + esc(a.task_id) + '"' : ' disabled') + '>' +
+      '<span class="act-main">' + esc(line) + '</span>' +
+      '<span class="act-meta">' + esc(relTime(a.created_at)) +
+        (alive ? '' : ' · 사라진 업무') + '</span>' +
+    '</button>';
+  }).join('');
+}
+
+function openActivity(){
+  state.activityOpen = true;
+  activityEl.innerHTML =
+    '<div class="panel-head">' +
+      '<h2 style="flex:1;margin:0;font-size:16px;line-height:24px;font-weight:600">활동</h2>' +
+      '<button type="button" class="btn btn-ghost" id="activity-close" aria-label="닫기">✕</button>' +
+    '</div>' +
+    '<div class="act-list"></div>' +
+    '<p class="act-foot">감사 기록이 아니라 실수 추적용입니다. 최근 30건만 보입니다</p>';
+  activityEl.classList.add('open');
+  activityEl.setAttribute('aria-hidden','false');
+  var c = activityEl.querySelector('#activity-close');
+  if (c) c.focus();
+  loadActivity();
+}
+
+function closeActivity(){
+  state.activityOpen = false;
+  activityEl.classList.remove('open');
+  activityEl.setAttribute('aria-hidden','true');
+  activityEl.innerHTML = '';
+  var b = document.getElementById('activity-btn');
+  if (b) b.focus();
+}
+
+/* ---------- CSV (F-09) ---------- */
+
+// 완료 14일 제한은 적용하지 않는다. 화면 밀도를 위한 표시 규칙일 뿐
+// 내보내기 의도와는 무관하다. 삭제된 업무는 state 에 애초에 없다.
+function csvTargets(){
+  return state.tasks.filter(matchesFilter).slice().sort(function(a,b){
+    var ai = STATUSES.findIndex(function(s){ return s.key === a.status; });
+    var bi = STATUSES.findIndex(function(s){ return s.key === b.status; });
+    if (ai !== bi) return ai - bi;
+    return a.sort_order - b.sort_order;
+  });
+}
+
+function fmtDateTime(iso){
+  if (!iso) return '';
+  var d = new Date(iso);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' +
+         String(d.getDate()).padStart(2,'0') + ' ' +
+         String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+
+function csvCell(v){
+  var s = v == null ? '' : String(v);
+  // 수식 주입 방지 — 엑셀이 = + - @ 로 시작하는 셀을 수식으로 해석한다
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  if (/[",\n\r]/.test(s)) s = '"' + s.replace(/"/g,'""') + '"';
+  return s;
+}
+
+var CSV_COLUMNS = ['제목','담당자','상태','우선순위','마감일','D-day','설명','메모 수','생성일시','수정일시','완료일시'];
+
+function exportCsv(){
+  var rows = csvTargets();
+  store.countComments().then(function(counts){
+    var lines = [CSV_COLUMNS.map(csvCell).join(',')];
+    rows.forEach(function(t){
+      lines.push([
+        t.title,
+        t.assignee || '',
+        statusLabel(t.status),
+        priorityLabel(t.priority),
+        t.due_date || '',
+        dueChip(t).text,
+        t.description || '',
+        counts[t.id] || 0,
+        fmtDateTime(t.created_at),
+        fmtDateTime(t.updated_at),
+        fmtDateTime(t.completed_at)
+      ].map(csvCell).join(','));
+    });
+
+    var stamp = todayStr().replace(/-/g,'');
+    // UTF-8 BOM — 엑셀 한글 깨짐 방지
+    var blob = new Blob(['﻿' + lines.join('\r\n')], { type:'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = '업무보드_' + stamp + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+  }).catch(function(e){
+    toast('내려받지 못했습니다. 잠시 후 다시 시도해 주세요');
+    console.error(e);
+  });
+}
+
+/* ==========================================================================
+   상세 패널
+   ========================================================================== */
+var panelEl = document.getElementById('panel');
+
+function panelHTML(t){
+  var comments = state.comments[t.id] || [];
+  var chip = dueChip(t);
+  return '' +
+  '<div class="panel-head">' +
+    '<div class="field" style="flex:1">' +
+      '<label for="f-title">제목</label>' +
+      '<input id="f-title" data-field="title" maxlength="120" value="' + esc(t.title) + '">' +
+      '<p class="inline-err" data-err="title" hidden></p>' +
+      '<div data-conflict="title"></div>' +
+    '</div>' +
+    '<button type="button" class="btn btn-ghost" id="panel-close" aria-label="닫기">✕</button>' +
+  '</div>' +
+  '<div class="panel-body">' +
+    '<div class="field">' +
+      '<label for="f-assignee">담당자</label>' +
+      // F-10 — 드롭다운 선택이 기본. 목록에 없는 이름은
+      // `새로 추가`를 눌러야만 들어간다
+      '<select id="f-assignee" data-field="assignee">' +
+        '<option value=""' + (t.assignee ? '' : ' selected') + '>담당자 없음</option>' +
+        state.members.map(function(m){
+          return '<option value="' + esc(m.name) + '"' +
+            (t.assignee === m.name ? ' selected' : '') + '>' + esc(m.name) + '</option>';
+        }).join('') +
+        (t.assignee && !isMember(t.assignee)
+          ? '<option value="' + esc(t.assignee) + '" selected>' + esc(t.assignee) + ' (목록에 없음)</option>'
+          : '') +
+        '<option value="__new__">+ 새 이름 추가…</option>' +
+      '</select>' +
+      '<div data-conflict="assignee"></div>' +
+    '</div>' +
+    '<div class="field">' +
+      '<label for="f-due">마감일 <span class="mono">' + esc(chip.text) + '</span></label>' +
+      '<input id="f-due" type="date" data-field="due_date" value="' + esc(t.due_date || '') + '">' +
+      '<div data-conflict="due_date"></div>' +
+    '</div>' +
+    '<div class="field">' +
+      '<label for="f-priority">우선순위</label>' +
+      '<select id="f-priority" data-field="priority">' +
+        PRIORITIES.map(function(p){
+          return '<option value="' + p.key + '"' + (t.priority===p.key?' selected':'') + '>' + p.label + '</option>';
+        }).join('') +
+      '</select>' +
+      '<div data-conflict="priority"></div>' +
+    '</div>' +
+    '<div class="field">' +
+      '<label for="f-status">상태</label>' +
+      '<select id="f-status" data-field="status">' +
+        STATUSES.map(function(s){
+          return '<option value="' + s.key + '"' + (t.status===s.key?' selected':'') + '>' + s.label + '</option>';
+        }).join('') +
+      '</select>' +
+      '<div data-conflict="status"></div>' +
+    '</div>' +
+    '<div class="field">' +
+      '<label for="f-description">설명</label>' +
+      '<textarea id="f-description" data-field="description" maxlength="2000">' + esc(t.description) + '</textarea>' +
+      '<div data-conflict="description"></div>' +
+    '</div>' +
+    '<div class="notes">' +
+      '<label style="font-size:12px;font-weight:500;color:var(--ink-secondary)">메모 ' +
+        '<span class="mono">' + comments.length + '</span></label>' +
+      '<div id="note-list">' + comments.map(noteHTML).join('') + '</div>' +
+      '<div class="note-form">' +
+        // 작성자는 기억된 내 이름을 기본값으로 채우되 입력란은 열어 둔다 (F-06)
+        '<input id="note-author" maxlength="40" placeholder="이름" value="' + esc(state.myName) + '">' +
+        '<input id="note-input" maxlength="520" placeholder="진행 메모를 남기세요">' +
+        '<button type="button" class="btn btn-secondary" id="note-add">남기기</button>' +
+        '<p class="inline-err" id="note-err" hidden></p>' +
+      '</div>' +
+    '</div>' +
+  '</div>' +
+  '<div class="panel-foot">' +
+    '<button type="button" class="btn btn-danger" id="panel-delete" style="margin-left:auto">삭제</button>' +
+  '</div>';
+}
+
+function noteHTML(c){
+  // 인증이 없으므로 권한 통제가 아니라 실수 방지 장치다 (F-06)
+  var mine = state.myName && c.author === state.myName;
+  return '<div class="note" data-note="' + esc(c.id) + '">' +
+    '<div class="note-head"><span>' + esc(c.author) + ' · ' + esc(relTime(c.created_at)) + '</span>' +
+      (mine ? '<button type="button" data-del-note="' + esc(c.id) + '">삭제</button>' : '') +
+    '</div>' +
+    '<div class="note-body">' + esc(c.content) + '</div>' +
+  '</div>';
+}
+
+function openPanel(id){
+  var t = byId(id);
+  if (!t) return;
+  state.openId = id;
+  state.conflicts = {};
+  panelEl.innerHTML = panelHTML(t);
+  panelEl.classList.add('open');
+  panelEl.setAttribute('aria-hidden','false');
+  setEditingDisabled(!state.online);
+
+  // 6.5 모바일에서는 제목이 아니라 닫기 버튼에 포커스 — 가상 키보드가 화면을 덮는다
+  var mobile = window.matchMedia('(max-width:767px)').matches;
+  var target = mobile ? panelEl.querySelector('#panel-close') : panelEl.querySelector('#f-title');
+  if (target) target.focus();
+
+  wireCounter(panelEl.querySelector('#f-title'), 100,
+    panelEl.querySelector('[data-err="title"]'), '제목은 100자까지 쓸 수 있습니다');
+  wireCounter(panelEl.querySelector('#note-input'), 500,
+    panelEl.querySelector('#note-err'), '메모는 500자까지 쓸 수 있습니다');
+
+  if (!state.comments[id]) loadComments(id);
+}
+
+function closePanel(){
+  if (!state.openId) return;
+  var id = state.openId;
+  state.openId = null;
+  state.conflicts = {};
+  panelEl.classList.remove('open');
+  panelEl.setAttribute('aria-hidden','true');
+  panelEl.innerHTML = '';
+  // 8장 — 사라진 요소의 포커스는 그것을 연 자리로 돌아간다
+  var card = boardEl.querySelector('.card[data-id="' + CSS.escape(id) + '"]');
+  if (card) card.focus();
+}
+
+function loadComments(id){
+  store.listComments(id).then(function(rows){
+    state.comments[id] = rows;
+    if (state.openId === id) refreshNotes();
+  }).catch(function(){});
+}
+
+function refreshNotes(){
+  if (!state.openId) return;
+  var list = panelEl.querySelector('#note-list');
+  if (!list) return;
+  var rows = state.comments[state.openId] || [];
+  list.innerHTML = rows.map(noteHTML).join('');
+  var counter = panelEl.querySelector('.notes .mono');
+  if (counter) counter.textContent = rows.length;
+}
+
+// 편집 중인 필드는 덮어쓰지 않는다 (10.5 렌더 전략)
+function isEditing(field){
+  var el = panelEl.querySelector('[data-field="' + field + '"]');
+  return !!el && document.activeElement === el;
+}
+
+function setFieldValue(field, value){
+  var el = panelEl.querySelector('[data-field="' + field + '"]');
+  if (!el) return;
+  el.value = value == null ? '' : value;
+}
+
+function showConflict(field, actor, serverValue){
+  var box = panelEl.querySelector('[data-conflict="' + field + '"]');
+  if (!box) return;
+  state.conflicts[field] = { actor:actor, value:serverValue };
+  var who = actor ? (actor + ' 님이') : '다른 사람이';
+  box.innerHTML = '<p class="conflict"><span>' + esc(who) + ' 이 항목을 바꿨습니다</span>' +
+    '<button type="button" data-take="' + esc(field) + '">최신 값 보기</button></p>';
+}
+function clearConflict(field){
+  var box = panelEl.querySelector('[data-conflict="' + field + '"]');
+  if (box) box.innerHTML = '';
+  delete state.conflicts[field];
+}
+
+/* ==========================================================================
+   쓰기 — 낙관적 업데이트 + 실패 시 롤백 (F-04)
+   ========================================================================== */
+function patchLocal(id, patch){
+  var t = byId(id);
+  if (!t) return null;
+  var before = {};
+  Object.keys(patch).forEach(function(k){ before[k] = t[k]; });
+  Object.assign(t, patch);
+  return before;
+}
+
+function save(id, patch, opts){
+  opts = opts || {};
+  if (!state.online){ toast('연결이 끊겼습니다. 지금 보이는 내용은 최신이 아닐 수 있습니다'); return Promise.resolve(); }
+  if (String(id).indexOf('tmp-') === 0){
+    // 10.5 임시 카드 — 서버에 없는 행을 UPDATE 하면 롤백이 발생한다
+    toast('저장 중입니다. 잠시 후 다시 시도해 주세요');
+    return Promise.resolve();
+  }
+
+  var task = byId(id);
+  var before = patchLocal(id, patch);
+  rememberWrite(id, patch);
+  renderBoard();
+
+  // 기록 대상 필드만 남긴다. sort_order 만 바뀐 UPDATE 는 여기서 걸러진다
+  Object.keys(patch).forEach(function(f){
+    if (!LOGGED_FIELDS[f]) return;
+    var was = before[f], now = patch[f];
+    var detail;
+    if (f === 'status') detail = statusLabel(was) + ' → ' + statusLabel(now);
+    else detail = (was || '없음') + ' → ' + (now || '없음');
+    logActivity(task, f === 'status' ? 'status' : f, detail);
+  });
+
+  return store.updateTask(id, patch).catch(function(err){
+    // 7.4 롤백의 예외 — 길게 쓴 본문은 되돌리지 않는다
+    if (before && !opts.keepInput) patchLocal(id, before);
+    renderBoard();
+    if (state.openId === id) syncPanelFields(byId(id), Object.keys(patch));
+    toast('저장하지 못했습니다. 잠시 후 다시 시도해 주세요', {
+      label:'다시 시도',
+      action:function(){ save(id, patch, opts); }
+    });
+    console.error(err);
+  });
+}
+
+function syncPanelFields(t, fields){
+  if (!t) return;
+  fields.forEach(function(f){
+    if (f === 'due_date') setFieldValue(f, t.due_date || '');
+    else setFieldValue(f, t[f]);
+  });
+}
+
+/* ==========================================================================
+   삭제 — 소프트 삭제 (F-03)
+   행을 지우지 않고 deleted_at 에 시각을 기록한다.
+   실행 취소는 UPDATE 한 번이므로 id 가 그대로이고 메모도 함께 살아난다.
+   ========================================================================== */
+var pendingDeleteId = null;
+
+function askDelete(id){
+  var t = byId(id);
+  if (!t) return;
+  pendingDeleteId = id;
+  document.getElementById('del-modal-body').textContent = t.title;
+  openModal('del-modal', 'del-cancel');   // 기본 포커스는 그대로 두기 (15.2)
+}
+
+function doDelete(id){
+  var t = byId(id);
+  if (!t) return;
+  var stamp = new Date().toISOString();
+
+  rememberWrite(id, { deleted_at:stamp });
+  state.tasks = state.tasks.filter(function(x){ return x.id !== id; });
+  if (state.openId === id) closePanel();
+  renderBoard();
+
+  store.updateTask(id, { deleted_at:stamp }).then(function(){
+    logActivity(t, 'delete', '');
+    toast('삭제했습니다', {
+      label:'실행 취소',
+      timeout:8000,
+      action:function(){ undoDelete(id, t); }
+    });
+  }).catch(function(err){
+    state.tasks.push(t);
+    renderBoard();
+    toast('삭제하지 못했습니다. 잠시 후 다시 시도해 주세요');
+    console.error(err);
+  });
+}
+
+function undoDelete(id, snapshot){
+  rememberWrite(id, { deleted_at:null });
+  if (!byId(id)) { snapshot.deleted_at = null; state.tasks.push(snapshot); }
+  renderBoard();
+  store.updateTask(id, { deleted_at:null }).then(function(){
+    logActivity(snapshot, 'restore', '');
+  }).catch(function(err){
+    state.tasks = state.tasks.filter(function(x){ return x.id !== id; });
+    renderBoard();
+    toast('되돌리지 못했습니다. 잠시 후 다시 시도해 주세요');
+    console.error(err);
+  });
+}
+
+/* ==========================================================================
+   실시간 반영
+   ========================================================================== */
+function onTaskEvent(evt){
+  var row = evt.row;
+  var type = evt.type;
+
+  if (type === 'DELETE'){
+    // 소프트 삭제 체계에서는 정상 경로가 아니다. 방어적으로만 처리한다.
+    var goneId = evt.old && evt.old.id;
+    if (goneId && byId(goneId)){
+      state.tasks = state.tasks.filter(function(x){ return x.id !== goneId; });
+      if (state.openId === goneId) { closePanel(); toast('이 업무는 삭제되었습니다'); }
+      renderBoard();
+    }
+    return;
+  }
+  if (!row) return;
+
+  var local = byId(row.id);
+
+  // 소프트 삭제는 INSERT/DELETE 가 아니라 UPDATE 로 들어온다
+  if (row.deleted_at != null){
+    if (local){
+      var echoDel = isEcho(row.id, 'deleted_at', row.deleted_at);
+      state.tasks = state.tasks.filter(function(x){ return x.id !== row.id; });
+      if (state.openId === row.id){ closePanel(); toast('이 업무는 삭제되었습니다'); }
+      renderBoard();
+      if (!echoDel) announce(row.title + ' 업무가 삭제되었습니다');
+    }
+    return;
+  }
+
+  if (!local){
+    // 새 카드이거나, 삭제되었다가 복구된 카드
+    state.tasks.push(row);
+    renderBoard();
+    // 하이라이트는 띄우되 읽어 주지는 않는다.
+    // 안내 대상은 상태 이동·삭제·지연 진입 셋으로 한정한다 (8장)
+    if (!isEcho(row.id,'deleted_at',null) && !isEcho(row.id,'title',row.title)){
+      flashCard(row.id);
+    }
+    return;
+  }
+
+  // 바뀐 필드를 골라낸다
+  var fields = [];
+  ['title','description','assignee','due_date','priority','status','sort_order','completed_at']
+    .forEach(function(f){ if (!sameValue(local[f], row[f])) fields.push(f); });
+  if (fields.length === 0) return;
+
+  var allEcho = fields.every(function(f){ return isEcho(row.id, f, row[f]); });
+  var statusChanged = fields.indexOf('status') >= 0;
+  var wasLate = isLate(local);
+
+  Object.assign(local, row);
+  var nowLate = isLate(local);
+  renderBoard();
+
+  // 열려 있는 패널 갱신 — 입력 중인 필드는 건드리지 않는다
+  if (state.openId === row.id){
+    fields.forEach(function(f){
+      if (isEditing(f)) showConflict(f, evt.actor, f === 'due_date' ? (row.due_date||'') : row[f]);
+      else { clearConflict(f); syncPanelFields(local, [f]); }
+    });
+  }
+
+  if (!allEcho){
+    flashCard(row.id);
+    // 8장 — 안내는 상태 이동 · 삭제 · 지연 진입 셋으로만 한정한다.
+    // 설명·메모 같은 본문 변경은 읽지 않는다. 20명이 동시에 조작하면
+    // 스크린리더가 쉬지 않고 떠들게 되기 때문이다.
+    if (statusChanged){
+      announce(row.title + '가 ' + statusLabel(row.status) + '으로 이동했습니다');
+    } else if (!wasLate && nowLate){
+      announce(row.title + '가 지연되었습니다');
+    }
+  }
+}
+
+function onCommentEvent(evt){
+  var row = evt.row || evt.old;
+  if (!row) return;
+  var tid = row.task_id;
+  if (!state.comments[tid]) return;
+
+  if (evt.type === 'INSERT'){
+    var exists = state.comments[tid].some(function(c){ return c.id === row.id; });
+    if (!exists) state.comments[tid].push(row);
+  } else if (evt.type === 'DELETE'){
+    state.comments[tid] = state.comments[tid].filter(function(c){ return c.id !== row.id; });
+  }
+  if (state.openId === tid) refreshNotes();
+}
+
+/* ---------- 연결 상태 (7.4) ---------- */
+var wasOffline = false;
+
+function setOnline(on){
+  if (state.online === on) return;
+  state.online = on;
+  document.body.classList.toggle('is-offline', !on);
+  setEditingDisabled(!on);
+  renderBoard();
+
+  if (!on){ wasOffline = true; return; }
+
+  if (wasOffline){
+    wasOffline = false;
+    // 끊긴 동안 놓친 변경은 구독 이벤트로 메울 수 없다. 전체를 다시 불러온다.
+    refetchAll().then(function(){
+      toast('다시 연결되었습니다');
+    });
+  }
+}
+
+function refetchAll(){
+  return store.listTasks().then(function(rows){
+    state.tasks = rows;
+    renderBoard();
+    if (state.openId){
+      var t = byId(state.openId);
+      if (!t){ closePanel(); toast('이 업무는 삭제되었습니다'); }
+      else syncPanelFields(t, ['title','description','assignee','due_date','priority','status']);
+    }
+  }).catch(function(err){ console.error(err); });
+}
+
+// 끊긴 동안 편집을 막는다 (PRD 4장 오프라인). 조회와 스크롤은 그대로 가능하다.
+function setEditingDisabled(disabled){
+  document.getElementById('add-btn').disabled = disabled;
+  document.getElementById('add-fab').disabled = disabled;
+  panelEl.querySelectorAll('input,select,textarea,button').forEach(function(el){
+    if (el.id === 'panel-close') return;
+    el.disabled = disabled;
+  });
+  boardEl.querySelectorAll('.card').forEach(function(el){
+    el.setAttribute('draggable', disabled ? 'false' : 'true');
+  });
+  boardEl.querySelectorAll('.next-step').forEach(function(el){ el.disabled = disabled; });
+}
+
+/* ==========================================================================
+   토스트 (8장 — Tab 이 닿으면 타이머를 멈춘다)
+   ========================================================================== */
+var toastsEl = document.getElementById('toasts');
+
+function toast(message, opts){
+  opts = opts || {};
+  var el = document.createElement('div');
+  el.className = 'toast';
+  el.setAttribute('role','status');
+  el.innerHTML = '<span>' + esc(message) + '</span>';
+
+  var span = opts.timeout || 4000;
+  var timer = null;
+  var held = 0;              // 포커스·호버로 붙잡은 횟수
+
+  function dismiss(){ clearTimeout(timer); if (el.parentNode) el.parentNode.removeChild(el); }
+  function start(){ clearTimeout(timer); timer = setTimeout(dismiss, span); }
+  function hold(){ held++; clearTimeout(timer); }
+  function release(){ held = Math.max(0, held - 1); if (held === 0) start(); }
+
+  if (opts.action){
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = opts.label || '실행 취소';
+    b.addEventListener('click', function(){ dismiss(); opts.action(); });
+    el.appendChild(b);
+  }
+
+  toastsEl.appendChild(el);
+  start();
+
+  // 8장 — 토스트로 포커스를 강제로 옮기지는 않는다. 작업 흐름을 끊기 때문이다.
+  // 다만 Tab 으로 안에 들어오면 타이머를 멈추고, 빠져나가면 처음부터 다시 센다.
+  // 8초는 키보드·스크린리더 사용자에게 짧다.
+  el.addEventListener('focusin', hold);
+  el.addEventListener('focusout', function(e){
+    // 토스트 내부에서 내부로 옮겨가는 것은 이탈이 아니다
+    if (el.contains(e.relatedTarget)) return;
+    release();
+  });
+  el.addEventListener('mouseenter', hold);
+  el.addEventListener('mouseleave', release);
+  return el;
+}
+
+/* ==========================================================================
+   모달
+   ========================================================================== */
+var scrim = document.getElementById('scrim');
+var openModalId = null;
+var modalReturnFocus = null;
+
+function openModal(id, focusId){
+  openModalId = id;
+  modalReturnFocus = document.activeElement;
+  scrim.classList.add('open');
+  var m = document.getElementById(id);
+  m.classList.add('open');
+  var f = focusId ? document.getElementById(focusId) : m.querySelector('input,button');
+  if (f) f.focus();
+}
+function closeModal(){
+  if (!openModalId) return;
+  document.getElementById(openModalId).classList.remove('open');
+  scrim.classList.remove('open');
+  openModalId = null;
+  if (modalReturnFocus && modalReturnFocus.focus) modalReturnFocus.focus();
+  modalReturnFocus = null;
+}
+// 모달은 진짜 모달이다 — 포커스를 가둔다 (6.5)
+document.addEventListener('keydown', function(e){
+  if (!openModalId || e.key !== 'Tab') return;
+  var m = document.getElementById(openModalId);
+  var f = m.querySelectorAll('input,select,textarea,button');
+  if (!f.length) return;
+  var first = f[0], last = f[f.length-1];
+  if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+});
+
+/* ==========================================================================
+   업무 추가
+   ========================================================================== */
+function openAdd(){
+  if (!state.online) return;
+  document.getElementById('add-title').value = '';
+  document.getElementById('add-error').hidden = true;
+  openModal('add-modal','add-title');
+}
+
+function submitAdd(){
+  var input = document.getElementById('add-title');
+  var err = document.getElementById('add-error');
+  var title = input.value.trim();
+
+  if (!title){
+    err.textContent = '제목을 입력해 주세요';
+    err.hidden = false;
+    input.focus();
+    return;                       // 창은 닫지 않는다 (15.2)
+  }
+  if (title.length > 100){
+    err.textContent = '제목은 100자까지 쓸 수 있습니다 (현재 ' + title.length + '자)';
+    err.hidden = false;
+    input.focus();
+    return;
+  }
+
+  var top = columnTasks('todo')[0];
+  var order = top ? top.sort_order - 1 : 0;
+
+  var tmp = {
+    id:'tmp-' + uid(), title:title, description:'', assignee:'', due_date:null,
+    priority:'medium', status:'todo', sort_order:order,
+    completed_at:null, deleted_at:null,
+    created_at:new Date().toISOString(), updated_at:new Date().toISOString()
+  };
+  state.tasks.push(tmp);
+  renderBoard();
+  closeModal();
+
+  store.createTask({
+    title:title, description:'', assignee:'', due_date:null,
+    priority:'medium', status:'todo', sort_order:order
+  }).then(function(row){
+    state.tasks = state.tasks.filter(function(x){ return x.id !== tmp.id; });
+    if (!byId(row.id)) state.tasks.push(row);
+    rememberWrite(row.id, {title:row.title, sort_order:row.sort_order});
+    renderBoard();
+    logActivity(row, 'create', '');
+  }).catch(function(e){
+    state.tasks = state.tasks.filter(function(x){ return x.id !== tmp.id; });
+    renderBoard();
+    toast('저장하지 못했습니다. 잠시 후 다시 시도해 주세요');
+    console.error(e);
+  });
+}
+
+/* ==========================================================================
+   이동 — 드래그와 키보드
+   ========================================================================== */
+function moveTask(id, status, beforeId){
+  var t = byId(id);
+  if (!t) return;
+  var list = columnTasks(status).filter(function(x){ return x.id !== id; });
+  var idx = beforeId ? list.findIndex(function(x){ return x.id === beforeId; }) : list.length;
+  if (idx < 0) idx = list.length;
+  var prev = idx > 0 ? list[idx-1].sort_order : null;
+  var next = idx < list.length ? list[idx].sort_order : null;
+
+  var patch = { sort_order: midpoint(prev, next) };
+  if (t.status !== status) patch.status = status;
+  save(id, patch);
+}
+
+var dragId = null;
+
+boardEl.addEventListener('dragstart', function(e){
+  var card = e.target.closest('.card');
+  if (!card || !state.online) return;
+  dragId = card.dataset.id;
+  card.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  try { e.dataTransfer.setData('text/plain', dragId); } catch(err){}
+});
+boardEl.addEventListener('dragend', function(e){
+  var card = e.target.closest('.card');
+  if (card) card.classList.remove('dragging');
+  boardEl.querySelectorAll('.dropzone.over').forEach(function(z){ z.classList.remove('over'); });
+  dragId = null;
+});
+boardEl.addEventListener('dragover', function(e){
+  var zone = e.target.closest('.dropzone');
+  if (!zone || !dragId) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  boardEl.querySelectorAll('.dropzone.over').forEach(function(z){ if (z!==zone) z.classList.remove('over'); });
+  zone.classList.add('over');
+});
+boardEl.addEventListener('drop', function(e){
+  var zone = e.target.closest('.dropzone');
+  if (!zone || !dragId) return;
+  e.preventDefault();
+  var over = e.target.closest('.card');
+  var beforeId = null;
+  if (over && over.dataset.id !== dragId){
+    var r = over.getBoundingClientRect();
+    beforeId = (e.clientY < r.top + r.height/2) ? over.dataset.id : nextCardId(over);
+  }
+  moveTask(dragId, zone.dataset.status, beforeId);
+  dragId = null;
+});
+function nextCardId(el){
+  var n = el.nextElementSibling;
+  while (n && !n.classList.contains('card')) n = n.nextElementSibling;
+  return n ? n.dataset.id : null;
+}
+
+/* ==========================================================================
+   이벤트 배선
+   ========================================================================== */
+boardEl.addEventListener('click', function(e){
+  var next = e.target.closest('[data-next]');
+  if (next){
+    e.stopPropagation();
+    var t = byId(next.dataset.next);
+    if (t) moveTask(t.id, t.status === 'todo' ? 'doing' : 'done', null);
+    return;
+  }
+  if (e.target.id === 'more-done'){ state.showAllDone = true; renderBoard(); return; }
+  if (e.target.id === 'less-done'){ state.showAllDone = false; renderBoard(); return; }
+  var card = e.target.closest('.card');
+  if (card){ state.lastFocusedCardId = card.dataset.id; openPanel(card.dataset.id); }
+});
+
+tabsEl.addEventListener('click', function(e){
+  var b = e.target.closest('[data-tab]');
+  if (b){ state.tab = b.dataset.tab; renderBoard(); }
+});
+
+/* ---------- 필터 · 레일 · CSV 이벤트 ---------- */
+function applyFilterChange(){ writeFiltersToURL(); renderAll(); }
+
+document.querySelectorAll('.dropdown-btn').forEach(function(btn){
+  btn.addEventListener('click', function(e){
+    e.stopPropagation();
+    var menu = btn.parentNode.querySelector('.dropdown-menu');
+    var willOpen = !menu.classList.contains('open');
+    document.querySelectorAll('.dropdown-menu.open').forEach(function(m){
+      m.classList.remove('open');
+      m.parentNode.querySelector('.dropdown-btn').setAttribute('aria-expanded','false');
+    });
+    if (willOpen){ menu.classList.add('open'); btn.setAttribute('aria-expanded','true'); }
+  });
+});
+document.addEventListener('click', function(e){
+  if (e.target.closest && e.target.closest('.dropdown')) return;
+  document.querySelectorAll('.dropdown-menu.open').forEach(function(m){
+    m.classList.remove('open');
+    m.parentNode.querySelector('.dropdown-btn').setAttribute('aria-expanded','false');
+  });
+});
+document.querySelectorAll('.dropdown-menu').forEach(function(menu){
+  menu.addEventListener('change', function(e){
+    var cb = e.target.closest('input[type="checkbox"]');
+    if (!cb) return;
+    var arr = state.filters[cb.dataset.f];
+    var i = arr.indexOf(cb.value);
+    if (cb.checked && i < 0) arr.push(cb.value);
+    if (!cb.checked && i >= 0) arr.splice(i,1);
+    applyFilterChange();
+  });
+});
+
+// 검색 300ms 디바운스
+var qTimer = null;
+document.getElementById('q').addEventListener('input', function(e){
+  var v = e.target.value;
+  clearTimeout(qTimer);
+  qTimer = setTimeout(function(){
+    state.filters.q = v.trim();
+    applyFilterChange();
+  }, 300);
+});
+
+document.getElementById('t-mine').addEventListener('click', function(){
+  if (!state.myName && !state.filters.mine){ openNameModal(); return; }  // 한 번 묻는다 (F-07)
+  state.filters.mine = !state.filters.mine;
+  applyFilterChange();
+});
+
+document.getElementById('late-chip').addEventListener('click', function(){
+  state.filters.late = !state.filters.late;
+  applyFilterChange();
+});
+
+document.getElementById('active-filters').addEventListener('click', function(e){
+  if (e.target.id === 'clear-filters'){ clearFilters(); return; }
+  var rm = e.target.closest('[data-rm]');
+  if (!rm) return;
+  var k = rm.dataset.rm, v = rm.dataset.rmv;
+  if (k === 'a' || k === 'p'){
+    var arr = state.filters[k];
+    var i = arr.indexOf(v);
+    if (i >= 0) arr.splice(i,1);
+  } else if (k === 'q'){
+    state.filters.q = '';
+    document.getElementById('q').value = '';
+  } else if (k === 'late' || k === 'mine'){
+    state.filters[k] = false;
+  } else if (k === 'd'){
+    state.filters.d = '';
+  }
+  applyFilterChange();
+});
+
+document.getElementById('rail').addEventListener('click', function(e){
+  // 지연 구역 헤더 → 지연만 보기
+  if (e.target.closest('#rail-late')){
+    state.filters.late = !state.filters.late;
+    applyFilterChange();
+    return;
+  }
+  // 접힌 +n → 해당 날짜 필터 (지연 구역의 +n 은 지연 필터)
+  var more = e.target.closest('.rail-more');
+  if (more){
+    if (more.dataset.late){ state.filters.late = true; }
+    else { state.filters.d = more.dataset.date; }
+    applyFilterChange();
+    return;
+  }
+  // 개별 눈금 → 해당 카드로 이동
+  var tick = e.target.closest('[data-tick]');
+  if (tick){
+    var id = tick.dataset.tick;
+    var t = byId(id);
+    if (t) state.tab = t.status;
+    renderAll();
+    var card = boardEl.querySelector('.card[data-id="' + CSS.escape(id) + '"]');
+    if (card){
+      card.scrollIntoView({ block:'center', behavior:'smooth' });
+      card.focus();
+    }
+  }
+});
+
+document.getElementById('csv-btn').addEventListener('click', exportCsv);
+
+/* ---------- F-10 담당자 목록 이벤트 ---------- */
+document.getElementById('members-btn').addEventListener('click', function(){
+  document.getElementById('member-err').hidden = true;
+  document.getElementById('member-new').value = '';
+  renderMembers();
+  openModal('members-modal','member-new');
+});
+document.getElementById('members-close').addEventListener('click', closeModal);
+document.getElementById('member-add').addEventListener('click', function(){
+  addMember(document.getElementById('member-new').value);
+});
+document.getElementById('member-new').addEventListener('keydown', function(e){
+  if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); addMember(e.target.value); }
+});
+document.getElementById('members-list').addEventListener('click', function(e){
+  var save = e.target.closest('[data-save]');
+  if (save){
+    var row = save.closest('.member-row');
+    renameMember(save.dataset.save, row.querySelector('input').value);
+    return;
+  }
+  var drop = e.target.closest('[data-drop]');
+  if (drop) dropMember(drop.dataset.drop);
+});
+
+/* ---------- 공용 확인창 ---------- */
+document.getElementById('ask-yes').addEventListener('click', function(){
+  var cb = askCb; askCb = null; closeModal(); if (cb) cb(true);
+});
+document.getElementById('ask-no').addEventListener('click', function(){
+  var cb = askCb; askCb = null; closeModal(); if (cb) cb(false);
+});
+
+/* ---------- F-11 활동 로그 이벤트 ---------- */
+document.getElementById('activity-btn').addEventListener('click', function(){
+  if (state.activityOpen) closeActivity(); else openActivity();
+});
+activityEl.addEventListener('click', function(e){
+  if (e.target.closest('#activity-close')){ closeActivity(); return; }
+  var go = e.target.closest('[data-goto]');
+  if (!go) return;
+  var id = go.dataset.goto;
+  var t = byId(id);
+  if (!t) return;                       // 사라진 업무는 disabled 라 여기 오지 않는다
+  state.tab = t.status;
+  renderAll();
+  closeActivity();
+  openPanel(id);
+});
+
+document.getElementById('add-btn').addEventListener('click', openAdd);
+document.getElementById('add-fab').addEventListener('click', openAdd);
+document.getElementById('add-submit').addEventListener('click', submitAdd);
+document.getElementById('add-title').addEventListener('keydown', function(e){
+  if (e.key === 'Enter' && !e.isComposing){ e.preventDefault(); submitAdd(); }
+});
+document.querySelectorAll('[data-close-add]').forEach(function(b){
+  b.addEventListener('click', closeModal);
+});
+
+document.getElementById('del-cancel').addEventListener('click', function(){
+  pendingDeleteId = null; closeModal();
+});
+document.getElementById('del-confirm').addEventListener('click', function(){
+  var id = pendingDeleteId; pendingDeleteId = null; closeModal();
+  if (id) doDelete(id);
+});
+
+/* ---------- 패널 내부 ---------- */
+panelEl.addEventListener('click', function(e){
+  if (e.target.id === 'panel-close'){ closePanel(); return; }
+  if (e.target.id === 'panel-delete'){ askDelete(state.openId); return; }
+  if (e.target.id === 'note-add'){ addNote(); return; }
+
+  var take = e.target.closest('[data-take]');
+  if (take){
+    var f = take.dataset.take;
+    var c = state.conflicts[f];
+    if (c){ setFieldValue(f, c.value); clearConflict(f); }
+    return;
+  }
+  var del = e.target.closest('[data-del-note]');
+  if (del) removeNote(del.dataset.delNote);
+});
+
+panelEl.addEventListener('change', function(e){
+  var el = e.target.closest('[data-field]');
+  if (!el || !state.openId) return;
+  commitField(el);
+});
+panelEl.addEventListener('blur', function(e){
+  var el = e.target.closest && e.target.closest('[data-field]');
+  if (!el || !state.openId) return;
+  commitField(el);
+}, true);
+
+var pendingAssignTaskId = null;
+
+function commitField(el){
+  var t = byId(state.openId);
+  if (!t) return;
+  var field = el.dataset.field;
+  var value = el.value;
+
+  // F-10 — 목록에 없는 이름은 `새로 추가`를 거쳐야만 들어간다
+  if (field === 'assignee' && value === '__new__'){
+    el.value = t.assignee || '';
+    pendingAssignTaskId = t.id;
+    document.getElementById('member-err').hidden = true;
+    document.getElementById('member-new').value = '';
+    renderMembers();
+    openModal('members-modal','member-new');
+    return;
+  }
+
+  if (field === 'title'){
+    value = value.trim();
+    var errEl = panelEl.querySelector('[data-err="title"]');
+    if (!value){
+      errEl.textContent = '제목을 입력해 주세요'; errEl.hidden = false;
+      el.value = t.title; return;
+    }
+    if (value.length > 100){
+      errEl.textContent = '제목은 100자까지 쓸 수 있습니다 (현재 ' + value.length + '자)';
+      errEl.hidden = false; return;
+    }
+    errEl.hidden = true;
+  }
+  if (field === 'assignee') value = value.trim();       // 10.7 저장 전 trim
+  if (field === 'due_date') value = value || null;      // 빈 날짜는 NULL
+
+  if (sameValue(t[field], value)) return;
+
+  clearConflict(field);   // 내가 저장하면 내 값이 최종값이다 (나중 쓰기 우선)
+  save(state.openId, definePatch(field, value), { keepInput: field === 'description' });
+}
+function definePatch(field, value){ var p = {}; p[field] = value; return p; }
+
+function addNote(){
+  var input = panelEl.querySelector('#note-input');
+  var authorEl = panelEl.querySelector('#note-author');
+  var err = panelEl.querySelector('#note-err');
+  var text = input.value.trim();
+  var author = (authorEl.value || '').trim();
+
+  // 1~500자, 빈 메모 저장 불가 (F-06)
+  err.hidden = true;
+  if (!text){
+    err.textContent = '메모를 입력해 주세요'; err.hidden = false; input.focus(); return;
+  }
+  if (text.length > 500){
+    err.textContent = '메모는 500자까지 쓸 수 있습니다 (현재 ' + text.length + '자)';
+    err.hidden = false; input.focus(); return;
+  }
+  if (!author){
+    err.textContent = '이름을 입력해 주세요'; err.hidden = false; authorEl.focus(); return;
+  }
+
+  // 이름을 처음 적었다면 이 기기에 기억시킨다 (F-07)
+  if (!state.myName){
+    state.myName = author;
+    try { localStorage.setItem('board-my-name', author); } catch(e){}
+    renderWhoami();
+  }
+
+  var tid = state.openId;
+  input.value = '';
+  store.createComment({ task_id:tid, author:author, content:text })
+    .then(function(row){
+      if (!state.comments[tid]) state.comments[tid] = [];
+      if (!state.comments[tid].some(function(c){ return c.id === row.id; })) state.comments[tid].push(row);
+      refreshNotes();
+    })
+    .catch(function(e){
+      input.value = text;   // 본문은 되돌리지 않는다 (7.4)
+      toast('저장하지 못했습니다. 잠시 후 다시 시도해 주세요');
+      console.error(e);
+    });
+}
+
+function removeNote(id){
+  var tid = state.openId;
+  var task = byId(tid);
+  var before = state.comments[tid] || [];
+  state.comments[tid] = before.filter(function(c){ return c.id !== id; });
+  refreshNotes();
+  store.deleteComment(id).then(function(){
+    logActivity(task, 'comment_delete', '');
+  }).catch(function(e){
+    state.comments[tid] = before;
+    refreshNotes();
+    toast('삭제하지 못했습니다. 잠시 후 다시 시도해 주세요');
+    console.error(e);
+  });
+}
+
+/* ---------- 내 이름 ---------- */
+function openNameModal(){
+  document.getElementById('name-input').value = state.myName;
+  openModal('name-modal','name-input');
+}
+function renderWhoami(){
+  var b = document.getElementById('whoami');
+  b.textContent = state.myName || '이름 설정';
+  b.classList.toggle('named', !!state.myName);
+}
+document.getElementById('whoami').addEventListener('click', openNameModal);
+document.getElementById('name-save').addEventListener('click', function(){
+  state.myName = document.getElementById('name-input').value.trim();
+  try { localStorage.setItem('board-my-name', state.myName); } catch(e){}
+  renderWhoami(); refreshNotes(); closeModal();
+});
+document.getElementById('name-clear').addEventListener('click', function(){
+  state.myName = '';
+  try { localStorage.removeItem('board-my-name'); } catch(e){}
+  renderWhoami(); refreshNotes(); closeModal();
+});
+
+/* ---------- 키보드 (7.6) ---------- */
+document.addEventListener('keydown', function(e){
+  if (e.key === 'Escape'){
+    // 안쪽부터 하나씩 닫는다 (7.6)
+    var openMenu = document.querySelector('.dropdown-menu.open');
+    if (openMenu){
+      openMenu.classList.remove('open');
+      var ob = openMenu.parentNode.querySelector('.dropdown-btn');
+      ob.setAttribute('aria-expanded','false');
+      ob.focus();
+      return;
+    }
+    if (openModalId){
+      if (askCb){ var cb = askCb; askCb = null; closeModal(); cb(false); return; }
+      pendingAssignTaskId = null;
+      closeModal();
+      return;
+    }
+    if (state.lifted){ state.lifted = null; renderBoard(); return; }
+    if (state.activityOpen){ closeActivity(); return; }
+    if (state.openId){ closePanel(); return; }
+    return;
+  }
+
+  var tag = (document.activeElement && document.activeElement.tagName) || '';
+  var typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  if (typing || openModalId) return;
+
+  var card = document.activeElement && document.activeElement.closest
+    ? document.activeElement.closest('.card') : null;
+
+  // 한글 입력 상태에서 N 은 ㅜ 로 들어온다 (7.6)
+  if ((e.key === 'n' || e.key === 'N' || e.key === 'ㅜ') && !e.metaKey && !e.ctrlKey){
+    e.preventDefault(); openAdd(); return;
+  }
+
+  if (e.key === '/' && !e.metaKey && !e.ctrlKey){
+    e.preventDefault(); document.getElementById('q').focus(); return;
+  }
+
+  if (e.key === 'Enter' && card){ e.preventDefault(); openPanel(card.dataset.id); return; }
+
+  if (e.key === ' ' && card){
+    e.preventDefault();
+    if (state.lifted === card.dataset.id){
+      state.lifted = null; renderBoard();
+      var d = boardEl.querySelector('.card[data-id="' + CSS.escape(card.dataset.id) + '"]');
+      if (d) d.focus();
+    } else {
+      state.lifted = card.dataset.id; renderBoard();
+      var l = boardEl.querySelector('.card[data-id="' + CSS.escape(card.dataset.id) + '"]');
+      if (l) l.focus();
+      announce('들었습니다. 좌우 방향키로 옮기고 스페이스로 놓습니다');
+    }
+    return;
+  }
+
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && state.lifted){
+    e.preventDefault();
+    var t = byId(state.lifted);
+    if (!t) return;
+    var i = STATUSES.findIndex(function(s){ return s.key === t.status; });
+    var ni = i + (e.key === 'ArrowRight' ? 1 : -1);
+    if (ni < 0 || ni > 2) return;
+    moveTask(t.id, STATUSES[ni].key, null);
+    state.tab = STATUSES[ni].key;
+    renderBoard();
+    var el = boardEl.querySelector('.card[data-id="' + CSS.escape(t.id) + '"]');
+    if (el) el.focus();
+  }
+});
+
+/* ---------- 연결 감지 ---------- */
+window.addEventListener('online',  function(){ setOnline(true); });
+window.addEventListener('offline', function(){ setOnline(false); });
+document.getElementById('banner-action').addEventListener('click', function(){ location.reload(); });
+
+// F-08 날짜 경계 갱신 — 탭이 다시 활성화될 때와 매 정각에 재계산한다.
+// 노트북을 덮으면 타이머가 멈추므로 visibilitychange 쪽이 실질적인 안전망이다.
+document.addEventListener('visibilitychange', function(){
+  if (!document.hidden) renderAll();
+});
+function scheduleHourly(){
+  var now = new Date();
+  var next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours()+1, 0, 5);
+  setTimeout(function(){ renderAll(); scheduleHourly(); }, next - now);
+}
+scheduleHourly();
+
+/* ==========================================================================
+   부팅
+   ========================================================================== */
+function boot(){
+  renderWhoami();
+
+  // 필터를 건 링크로 들어오면 그 화면이 그대로 복원된다 (F-07)
+  readFiltersFromURL();
+  document.getElementById('q').value = state.filters.q;
+
+  var useSupabase = CONFIG.url && CONFIG.anonKey;
+
+  if (useSupabase && (window.__sbBlocked || !window.supabase)){
+    // 10.6 — 데모로 넘어가지 않는다. 입력해도 저장되지 않는 화면을
+    // 정상처럼 보여주는 것이 차단 자체보다 나쁘다.
+    var blocked = document.getElementById('blocked');
+    blocked.hidden = false;
+    blocked.querySelector('h2').focus && blocked.querySelector('h2').focus();
+    state.loading = false;
+    state.online = false;
+    boardEl.innerHTML = '';
+    return;
+  }
+
+  var seedCount = parseInt(new URLSearchParams(location.search).get('seed'), 10) || 0;
+  store = useSupabase ? createSupabaseStore() : createDemoStore(seedCount);
+
+  if (store.mode === 'demo'){
+    var note = document.createElement('span');
+    note.className = 'mono';
+    note.style.color = 'var(--ink-tertiary)';
+    note.textContent = seedCount ? ('데모 저장소 · 시드 ' + seedCount + '건') : '데모 저장소';
+    document.querySelector('.header-tools').prepend(note);
+  }
+
+  wireCounter(document.getElementById('add-title'), 100,
+    document.getElementById('add-error'), '제목은 100자까지 쓸 수 있습니다');
+
+  store.on('task', onTaskEvent);
+  store.on('comment', onCommentEvent);
+  store.on('status', function(kind, raw){
+    if (kind === 'online') setOnline(true);
+    else {
+      if (raw === 'CHANNEL_ERROR' || raw === 'TIMED_OUT'){
+        document.getElementById('banner-text').textContent =
+          '실시간 반영이 멈췄습니다. 새로고침하면 최신 상태를 봅니다';
+        document.getElementById('banner-action').hidden = false;
+      }
+      setOnline(false);
+    }
+  });
+
+  renderBoard();   // 스켈레톤
+
+  store.listTasks().then(function(rows){
+    state.tasks = rows;
+    state.loading = false;
+    renderBoard();
+    loadMembers();          // F-10 — 실패해도 앱은 그대로 돌아간다
+    store.connect();
+  }).catch(function(err){
+    state.loading = false;
+    boardEl.innerHTML = '';
+    toast('불러오지 못했습니다. 새로고침해 주세요');
+    console.error(err);
+  });
+}
+
+boot();
+})();
+</script>
+</body>
+</html>
