@@ -71,7 +71,7 @@ Project Settings → API 에서 `Project URL`과 `anon public` 키를 복사한�
 > 유일한 방어선이다. 대외비가 올라오기 시작하면 인증 도입을 다시 검토한다.
 
 ### 5. 사내망 확인
-배포 전에 사내 PC에서 `cdn.jsdelivr.net`에 접근되는지 확인한다.
+배포 전에 사내 PC에서 `cdn.jsdelivr.net`과 `fonts.googleapis.com`에 접근되는지 확인한다.
 막혀 있으면 아래 "CDN이 막혀 있을 때"로.
 
 ### 6. 배포
@@ -150,10 +150,11 @@ Supabase 무료 티어는 **7일간 접속이 없으면 프로젝트를 일시 �
 
 사내망이 외부 CDN을 차단하면 의존성마다 결과가 다르다.
 
-| 의존성 | 차단되면 | 대응 |
-|---|---|---|
-| Pretendard, IBM Plex Mono | 시스템 서체로 대체 | **대응 불필요.** 레이아웃은 그대로다 |
-| Supabase JS | **앱이 뜨지 않는다** | 아래 절차 |
+| 의존성 | 호스트 | 차단되면 | 대응 |
+|---|---|---|---|
+| Pretendard | cdn.jsdelivr.net | 시스템 서체로 대체 | **대응 불필요.** 레이아웃은 그대로다 |
+| IBM Plex Mono | fonts.googleapis.com, fonts.gstatic.com | 시스템 monospace로 대체 | **대응 불필요.** 레이아웃은 그대로다 |
+| Supabase JS | cdn.jsdelivr.net | **앱이 뜨지 않는다** | 아래 절차 |
 
 Supabase JS가 막히면 앱은 전체 화면 안내를 띄우고 멈춘다.
 데모 모드로 조용히 넘어가지 않는다 — 저장되지 않는 화면에 입력하게 두는 것이

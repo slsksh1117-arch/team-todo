@@ -283,50 +283,30 @@ create index if not exists idx_activity_log_created_at
 
 
 -- ============================================================================
--- 8. RLS (PRD 10.4)
+-- 8. 접근 제어 (RLS 미사용)
 -- ============================================================================
 -- 인증이 없는 구조다. anon 키는 브라우저에 노출되므로 URL 과 키를 아는
--- 사람은 누구나 조회·수정할 수 있다. 여기서 하는 일은 "권한 최소화"가
--- 아니라 "노출 범위를 네 테이블로 한정"하는 것이다.
+-- 사람은 누구나 조회·수정할 수 있다. RLS 는 쓰지 않기로 했고(요청에 의함),
+-- 대신 테이블 단위 GRANT/REVOKE 로 노출 범위를 네 테이블로 한정한다.
 
-alter table public.tasks        enable row level security;
-alter table public.comments     enable row level security;
-alter table public.members      enable row level security;
-alter table public.activity_log enable row level security;
+alter table public.tasks        disable row level security;
+alter table public.comments     disable row level security;
+alter table public.members      disable row level security;
+alter table public.activity_log disable row level security;
 
--- 8.1 tasks / comments / members — 전체 CRUD 허용
-drop policy if exists tasks_anon_all on public.tasks;
-create policy tasks_anon_all on public.tasks
-  for all to anon using (true) with check (true);
-
-drop policy if exists comments_anon_all on public.comments;
-create policy comments_anon_all on public.comments
-  for all to anon using (true) with check (true);
-
-drop policy if exists members_anon_all on public.members;
-create policy members_anon_all on public.members
-  for all to anon using (true) with check (true);
-
--- 8.2 activity_log — INSERT·SELECT 만
---
--- 흔적을 지울 수 없게 하는 것이 목적이다(10.4 3번). UPDATE·DELETE 는
--- 정책을 만들지 않는다. RLS 가 켜진 테이블에서 정책이 없는 동작은 거부된다.
+-- 이전 실행에서 만든 정책이 있다면 정리한다 (RLS 꺼진 테이블에서는 무시되지만
+-- 남겨 두면 나중에 헷갈린다).
+drop policy if exists tasks_anon_all           on public.tasks;
+drop policy if exists comments_anon_all        on public.comments;
+drop policy if exists members_anon_all         on public.members;
 drop policy if exists activity_log_anon_select on public.activity_log;
-create policy activity_log_anon_select on public.activity_log
-  for select to anon using (true);
-
 drop policy if exists activity_log_anon_insert on public.activity_log;
-create policy activity_log_anon_insert on public.activity_log
-  for insert to anon with check (true);
+drop policy if exists activity_log_anon_all    on public.activity_log;
 
--- 만약 이전 실행에서 전체 허용 정책을 만들었다면 여기서 제거된다.
-drop policy if exists activity_log_anon_all on public.activity_log;
-
--- 8.3 테이블 권한
+-- 8.1 테이블 권한
 --
--- Supabase 는 public 스키마의 새 테이블에 anon 권한을 기본으로 준다.
--- RLS 가 이미 막고 있지만, 권한 자체를 회수해 방어선을 하나 더 둔다.
--- 정책과 권한 중 하나만 실수로 풀려도 로그는 남는다.
+-- activity_log 는 UPDATE·DELETE 권한을 아예 회수한다 — 흔적을 지울 수
+-- 없게 하는 것이 목적이다(10.4 3번). RLS 없이도 이 제약은 유효하다.
 grant  select, insert                 on public.activity_log to anon;
 revoke update, delete                 on public.activity_log from anon;
 grant  select, insert, update, delete on public.tasks    to anon;

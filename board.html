@@ -16,8 +16,10 @@
 -->
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@ibm/plex@6.4.0/css/ibm-plex.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap">
 
 <style>
 /* ==========================================================================
@@ -32,8 +34,9 @@
   --ink-secondary:#5A6A7D;
   --ink-tertiary:#93A1B2;
   --line:#D3DAE4;
-  --signal-late:#D5391F;
-  --signal-soon:#B26A00;
+  --signal-late:#CA361D;
+  --signal-soon:#A05F00;
+  --ink-on-color:#FFFFFF;
   --accent-active:#1F6F6B;
 
   --radius-card:6px;
@@ -74,13 +77,13 @@ button,input,select,textarea{font:inherit;color:inherit}
 /* ---------- 연결 배너 (7.4) ---------- */
 #banner{
   display:none;position:sticky;top:0;z-index:40;
-  padding:8px 24px;background:var(--signal-late);color:#fff;
+  padding:8px 24px;background:var(--signal-late);color:var(--ink-on-color);
   font-size:12px;line-height:18px;letter-spacing:.01em;font-weight:500;
 }
 body.is-offline #banner{display:block}
 #banner button{
   margin-left:8px;background:transparent;border:1px solid rgba(255,255,255,.6);
-  color:#fff;border-radius:var(--radius-chip);padding:0 8px;height:24px;cursor:pointer;
+  color:var(--ink-on-color);border-radius:var(--radius-chip);padding:0 8px;height:24px;cursor:pointer;
 }
 
 /* ---------- 헤더 ---------- */
@@ -102,7 +105,7 @@ h1{margin:0;font-size:22px;line-height:30px;letter-spacing:-.02em;font-weight:70
   display:inline-flex;align-items:center;gap:4px;
 }
 .btn:disabled{opacity:.4;cursor:not-allowed}
-.btn-primary{background:var(--ink-primary);color:#fff}
+.btn-primary{background:var(--ink-primary);color:var(--ink-on-color)}
 .btn-secondary{background:var(--surface-raised);border-color:var(--line);color:var(--ink-primary)}
 .btn-ghost{background:transparent;color:var(--ink-secondary);padding:0 8px}
 /* Danger 는 크롬 영역에만 — 5.1 범위 내 */
@@ -121,7 +124,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
   flex:1;height:44px;border:1px solid var(--line);background:var(--surface-raised);
   border-radius:var(--radius-card);cursor:pointer;color:var(--ink-secondary);font-weight:600;
 }
-#tabs button[aria-selected="true"]{background:var(--ink-primary);color:#fff;border-color:var(--ink-primary)}
+#tabs button[aria-selected="true"]{background:var(--ink-primary);color:var(--ink-on-color);border-color:var(--ink-primary)}
 
 #board{display:grid;grid-template-columns:repeat(3,minmax(300px,400px));gap:16px;justify-content:center}
 
@@ -183,7 +186,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
   height:36px;padding:0 12px;background:var(--surface-raised);
   border:1px solid var(--line);border-radius:var(--radius-card);cursor:pointer;
 }
-.toggle[aria-pressed="true"]{background:var(--ink-primary);color:#fff;border-color:var(--ink-primary)}
+.toggle[aria-pressed="true"]{background:var(--ink-primary);color:var(--ink-on-color);border-color:var(--ink-primary)}
 
 /* 모바일 지연 칩 — 레일을 숨기는 대신 (F-05) */
 #late-chip{display:none;height:36px;padding:0 12px;border-radius:var(--radius-card);
@@ -203,6 +206,11 @@ main{max-width:1280px;margin:0 auto;padding:24px}
   padding:0;font-size:12px;line-height:1}
 
 /* ---------- 마감 레일 (F-05) ---------- */
+.rail-title{
+  max-width:1280px;margin:0 auto;padding:0 24px;
+  font-size:12px;line-height:18px;font-weight:600;color:var(--ink-secondary);
+  margin-bottom:8px;
+}
 #rail{
   max-width:1280px;margin:0 auto;padding:0 24px 12px;
   display:flex;align-items:stretch;gap:8px;
@@ -216,7 +224,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 }
 .rail-late-ticks{display:flex;flex-wrap:wrap;gap:4px;justify-content:center}
 .rail-late-ticks .rail-tick{background:var(--signal-late)}
-.rail-late[aria-pressed="true"]{background:var(--signal-late);color:#fff;border-color:var(--signal-late)}
+.rail-late[aria-pressed="true"]{background:var(--signal-late);color:var(--ink-on-color);border-color:var(--signal-late)}
 .rail-late.zero{color:var(--ink-tertiary);font-weight:500}
 .rail-track{
   flex:1;display:grid;grid-template-columns:repeat(14,minmax(16px,1fr));
@@ -225,8 +233,9 @@ main{max-width:1280px;margin:0 auto;padding:24px}
   border-radius:var(--radius-card);padding:4px 0 0;position:relative;min-height:72px;
 }
 .rail-day{display:flex;flex-direction:column-reverse;align-items:center;gap:4px;
-  padding-bottom:16px;position:relative}
-.rail-day.today{background:rgba(31,111,107,.06)}
+  padding-bottom:16px;position:relative;border-right:1px solid var(--line)}
+.rail-day:last-child{border-right:none}
+.rail-day.today{background:rgba(31,111,107,.1);border-left:2px solid var(--accent-active)}
 .rail-day .day-label{
   position:absolute;bottom:0;left:0;right:0;text-align:center;
   font-family:var(--font-data);font-size:12px;letter-spacing:.04em;color:var(--ink-tertiary);
@@ -242,10 +251,10 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 
 @media (max-width:1023px){
   .rail-track{min-height:48px}
-  #rail,.filter-row,.active-filters{padding-left:16px;padding-right:16px}
+  #rail,.rail-title,.filter-row,.active-filters{padding-left:16px;padding-right:16px}
 }
 @media (max-width:767px){
-  #rail{display:none}
+  #rail,.rail-title{display:none}
   #late-chip{display:inline-flex;align-items:center}
 }
 
@@ -298,7 +307,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 }
 .chip.late{background:rgba(213,57,31,.08);color:var(--signal-late)}
 .chip.soon{background:rgba(178,106,0,.08);color:var(--signal-soon)}
-.chip.none{color:var(--ink-tertiary)}
+.chip.none{color:var(--ink-secondary)}
 
 /* 지연 삼각 마커 — 색이 빠져도 형태로 남는다 (8장) */
 .late-marker{
@@ -437,12 +446,12 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 #toasts{position:fixed;left:24px;bottom:24px;z-index:80;display:flex;flex-direction:column;gap:8px}
 .toast{
   display:flex;align-items:center;gap:16px;
-  background:var(--ink-primary);color:#fff;padding:12px 16px;
+  background:var(--ink-primary);color:var(--ink-on-color);padding:12px 16px;
   border-radius:var(--radius-card);box-shadow:var(--shadow-panel);
   animation:toast-in 160ms ease-out;
 }
 @keyframes toast-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.toast button{background:none;border:none;color:#fff;font-weight:600;text-decoration:underline;cursor:pointer}
+.toast button{background:none;border:none;color:var(--ink-on-color);font-weight:600;text-decoration:underline;cursor:pointer}
 
 /* ---------- 반응형 (5.6) ---------- */
 @media (max-width:1023px){
@@ -458,7 +467,12 @@ main{max-width:1280px;margin:0 auto;padding:24px}
   .next-step{display:block}
   #panel{width:100%}
   .btn{height:44px}
+  /* 추가는 하단 고정 버튼 하나로 — 헤더 버튼과 중복 노출하지 않는다 (PRD 6장) */
+  #add-btn{display:none}
   #add-fab{position:fixed;left:16px;right:16px;bottom:16px;z-index:20;justify-content:center}
+  /* 8장 터치 타깃 44×44 최소 — .btn 이외 컨트롤도 맞춘다 */
+  .header-tools{flex-wrap:wrap}
+  #whoami,.dropdown-btn,.toggle,#late-chip,.filter-row input[type="search"]{height:44px}
 }
 @media (min-width:768px){#add-fab{display:none}}
 
@@ -474,7 +488,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 /* 5.7 인쇄 · 화면 공유 */
 @media print{
   /* 도구는 종이에서 의미가 없다 */
-  #banner,.header-tools,.filter-row,.active-filters,#rail,
+  #banner,.header-tools,.filter-row,.active-filters,#rail,.rail-title,
   #tabs,#panel,#scrim,#toasts,.next-step,.more-done,#add-fab,#blocked{
     display:none !important;
   }
@@ -535,7 +549,8 @@ main{max-width:1280px;margin:0 auto;padding:24px}
 
   <div class="active-filters" id="active-filters"></div>
 
-  <div id="rail" aria-label="마감 레일"></div>
+  <h2 class="rail-title" id="rail-title">다가오는 마감 (14일)</h2>
+  <div id="rail" aria-labelledby="rail-title"></div>
 </header>
 
 <main>
@@ -617,6 +632,7 @@ main{max-width:1280px;margin:0 auto;padding:24px}
     회의실 PC 등 공용 기기에서는 비워 두세요
   </p>
   <div class="modal-actions">
+    <button type="button" class="btn btn-ghost" id="name-close">닫기</button>
     <button type="button" class="btn btn-ghost" id="name-clear">이 기기에서 지우기</button>
     <button type="button" class="btn btn-primary" id="name-save">저장</button>
   </div>
@@ -652,8 +668,8 @@ main{max-width:1280px;margin:0 auto;padding:24px}
    설정 — 배포 시 여기 두 줄만 채운다. 비워 두면 데모 저장소로 뜬다.
    ========================================================================== */
 var CONFIG = {
-  url: '',
-  anonKey: ''
+  url: 'https://pmnczwqprgtaahdenivf.supabase.co',
+  anonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBtbmN6d3Fwcmd0YWFoZGVuaXZmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODcyODIzODEsImV4cCI6MjEwMjg1ODM4MX0.AOqgNrIFBvUA7ZfWKLGHKqEo_r5g0Y5kelT1DlwgoH4'
 };
 
 /* ==========================================================================
@@ -1690,7 +1706,7 @@ function loadActivity(){
   }).catch(function(e){
     state.activity = [];
     activityEl.querySelector('.act-list').innerHTML =
-      '<p style="color:var(--ink-tertiary);font-size:12px">활동 기록을 불러오지 못했습니다</p>';
+      '<p style="color:var(--ink-secondary);font-size:12px">활동 기록을 불러오지 못했습니다</p>';
     console.warn(e);
   });
 }
@@ -1879,8 +1895,8 @@ function panelHTML(t){
       '<div id="note-list">' + comments.map(noteHTML).join('') + '</div>' +
       '<div class="note-form">' +
         // 작성자는 기억된 내 이름을 기본값으로 채우되 입력란은 열어 둔다 (F-06)
-        '<input id="note-author" maxlength="40" placeholder="이름" value="' + esc(state.myName) + '">' +
-        '<input id="note-input" maxlength="520" placeholder="진행 메모를 남기세요">' +
+        '<input id="note-author" maxlength="40" placeholder="이름" aria-label="이름" value="' + esc(state.myName) + '">' +
+        '<input id="note-input" maxlength="520" placeholder="진행 메모를 남기세요" aria-label="메모 내용">' +
         '<button type="button" class="btn btn-secondary" id="note-add">남기기</button>' +
         '<p class="inline-err" id="note-err" hidden></p>' +
       '</div>' +
@@ -2770,6 +2786,17 @@ function renderWhoami(){
   b.classList.toggle('named', !!state.myName);
 }
 document.getElementById('whoami').addEventListener('click', openNameModal);
+document.getElementById('name-close').addEventListener('click', closeModal);
+// 최초 접속 1회만 이름 입력을 권한다 — 닫아도 다시 뜨지 않는다.
+// 공유 기기(회의실 PC)에서는 그냥 닫으면 되고, 보기는 이름 없이도 항상 가능하다 (F-07)
+function maybeShowFirstVisitPrompt(){
+  if (state.myName) return;
+  try {
+    if (localStorage.getItem('board-name-prompted')) return;
+    localStorage.setItem('board-name-prompted', '1');
+  } catch(e){ return; }
+  openNameModal();
+}
 document.getElementById('name-save').addEventListener('click', function(){
   state.myName = document.getElementById('name-input').value.trim();
   try { localStorage.setItem('board-my-name', state.myName); } catch(e){}
@@ -2930,6 +2957,7 @@ function boot(){
     renderBoard();
     loadMembers();          // F-10 — 실패해도 앱은 그대로 돌아간다
     store.connect();
+    maybeShowFirstVisitPrompt();
   }).catch(function(err){
     state.loading = false;
     boardEl.innerHTML = '';
